@@ -106,7 +106,9 @@
   //   POST /problems/<slug>/interpret_solution/ -> { interpret_id: "runcode_…" }
   //   GET  /submissions/detail/runcode_…/check/
   // Its result also says "Accepted" when the samples pass, which is how a Run
-  // used to get recorded as a full pass. Three independent guards keep it out:
+  // used to get recorded as a full pass. Runs are now reported separately
+  // (reportRun, kind "run"); three independent guards keep them out of the
+  // submission verdicts:
   //   1. the check URL id must be all digits (run ids are "runcode_…");
   //   2. task_name must not be the RunCode task;
   //   3. run responses carry `code_answer`, submit responses never do.
@@ -115,6 +117,11 @@
   // fallback, so the rating card took ~10s to appear.
   const CHECK_RE  = /\/submissions\/detail\/(\d+)\/(?:v2\/)?check\/?(?:\?|$)/;
   const SUBMIT_RE = /\/problems\/([^/?#]+)\/submit\/?(?:\?|$)/;
+  // Runs are reported too, but as their own kind ("run"), never as a
+  // submission: they say how the attempt went (wrong output on the samples
+  // before you submitted), not whether you solved it.
+  const RUN_CHECK_RE = /\/submissions\/detail\/(runcode_[^/?#]+)\/(?:v2\/)?check\/?(?:\?|$)/;
+  const RUN_RE = /\/problems\/([^/?#]+)\/interpret_solution\/?(?:\?|$)/;
 
   // submission id -> slug, captured from the submit request itself. The verdict
   // can land after you've already navigated to the next problem; tagging it
@@ -123,6 +130,8 @@
   // reverse.
   const submitSlugById = new Map();
   const seenSubmissionIds = new Set();
+  const runSlugById = new Map();          // interpret id -> slug, like submitSlugById
+  const seenRunIds = new Set();
 
   function isRunResult(json) {
     // (run checks use "runcode_…" ids, which CHECK_RE never matches anyway)
@@ -192,14 +201,58 @@
     }
   }
 
+  // ---------- Run results ----------
+  // A Run's check JSON says "Accepted" whenever the code ran; whether the
+  // output matched is `correct_answer` (and a 0 in compare_result).
+  //   pass: ran and matched   wrong: ran, wrong output
+  //   error: TLE / runtime error / …   compile: didn't compile
+  function noteRun(slug, json) {
+    try {
+      const id = json && (json.interpret_id ?? json.interpretId);
+      if (id != null && slug) runSlugById.set(String(id), decodeURIComponent(slug));
+    } catch (e) {}
+  }
+  function runOutcome(json, status) {
+    if (/compile/i.test(status)) return 'compile';
+    if (/wrong answer/i.test(status)) return 'wrong';
+    if (!/accepted/i.test(status)) return 'error';
+    if (json.correct_answer === false || String(json.compare_result || '').includes('0')) return 'wrong';
+    return 'pass';
+  }
+  function reportRun(json, urlId) {
+    try {
+      if (!json || typeof json !== 'object') return;
+      if (json.state && json.state !== 'SUCCESS') return;
+      const status = statusOf(json);
+      if (!status) return;
+      const id = String(urlId || json.submission_id || '');
+      if (!id || seenRunIds.has(id)) return;
+      seenRunIds.add(id);
+      window.postMessage({
+        tag: TAG,
+        kind: 'run',
+        runId: id,
+        slug: runSlugById.get(id) || null,
+        status,
+        outcome: runOutcome(json, status),
+        totalCorrect: json.total_correct ?? null,
+        totalTestcases: json.total_testcases ?? null,
+      }, '*');
+    } catch (e) {}
+  }
+
   function routeResponse(url, json) {
+    const r = url.match(RUN_CHECK_RE);
+    if (r) { reportRun(json, r[1]); return; }
     const c = url.match(CHECK_RE);
     if (c) { reportVerdict(json, c[1]); return; }
     const sm = url.match(SUBMIT_RE);
-    if (sm) noteSubmit(sm[1], json);
+    if (sm) { noteSubmit(sm[1], json); return; }
+    const rm = url.match(RUN_RE);
+    if (rm) noteRun(rm[1], json);
   }
   function interesting(url) {
-    return CHECK_RE.test(url) || SUBMIT_RE.test(url);
+    return CHECK_RE.test(url) || SUBMIT_RE.test(url) || RUN_CHECK_RE.test(url) || RUN_RE.test(url);
   }
 
   // --- fetch ---

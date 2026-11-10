@@ -1,7 +1,7 @@
 // Run with:  node tests/strength.test.js
 // Topic strength: the predictor's chance on a typical Medium, per topic and subtopic.
 import assert from 'node:assert/strict';
-import { topicStrength, cleanScore, CONFIDENT_N } from '../extension/lib/strength.js';
+import { topicStrength, cleanScore, triesCredit, CONFIDENT_N } from '../extension/lib/strength.js';
 
 const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
@@ -69,6 +69,15 @@ test('strength is about how cleanly, not how many: 10 first-try solves beat 30 t
   for (let i = 0; i < 30; i++) attempts.push(att(`graph-${i % 40}`, 20 + i, 1, { fails: 2 }));
   const s = topicStrength({ attempts, items, rows, topicOf, subOf });
   assert.ok(s.topics.trees.p > s.topics.graphs.p, `clean ${s.topics.trees.p} vs many ${s.topics.graphs.p}`);
+});
+
+test('failed Runs take off a third as much as wrong submissions; compile-only attempts stay clean', () => {
+  assert.equal(cleanScore({ correct: 1, fails: 0, failedRuns: 0 }), 1);
+  assert.ok(Math.abs(cleanScore({ correct: 1, failedRuns: 3 }) - cleanScore({ correct: 1, fails: 1 })) < 1e-9, '3 bad Runs = 1 wrong submit');
+  const one = cleanScore({ correct: 1, failedRuns: 1 });
+  assert.ok(one < 1 && one > 0.9, `one bad Run ${one}`);
+  assert.equal(triesCredit(1.5), (0.8 + 0.65) / 2);
+  assert.equal(triesCredit(99), 0.5);
 });
 
 test('premium problems are left out', () => {

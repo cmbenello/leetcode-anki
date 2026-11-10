@@ -374,7 +374,7 @@ async function handleGrade({ slug, title, quality, durationMs, readingMs, coding
     codingMs:  codingMs  ?? null,
     lang: language ?? null,
     submission: submission ?? null,
-    factors: factors ?? null,       // { peeked, hints, failsBeforeAc, timeToAcMs, firstTryAc, startedAt }
+    factors: factors ?? null,       // { peeked, hints, failsBeforeAc, timeToAcMs, firstTryAc, startedAt, runs, failedRuns, firstRunMs, firstPassRunMs }
     pPred,
     pPredV: 2,                      // v1 predictions leaked the outcome; only v2 are trusted
   });
@@ -889,7 +889,8 @@ function cardsToAttempts(cards, metaAll) {
                  // how hard it felt: a solve rated 4 is weaker evidence than one rated 1
                  perceived: h.perceived ?? null, score: correct ? perceivedScore(h.perceived) : 0,
                  // how cleanly: wrong submissions before Accepted, hints opened (topic strength uses these)
-                 fails: h.factors?.failsBeforeAc ?? null, hints: h.factors?.hints ?? 0 });
+                 fails: h.factors?.failsBeforeAc ?? null, hints: h.factors?.hints ?? 0,
+                 failedRuns: h.factors?.failedRuns ?? 0 });
     }
     // NeetCode completions have no time: they can't join a submission session,
     // but they ARE evidence you solved it. Count one solve, placed at the very
@@ -1490,6 +1491,7 @@ async function drillAttemptsJsonl() {
     code: '', phase: 'practice', kind: a.kind, concepts: a.tags, factors: a.factors,
     perceived: a.perceived ?? null,             // 1 easy … 4 hard, from the rating card
     fails: a.fails ?? null,                     // wrong submissions before Accepted (topic strength uses it)
+    failed_runs: a.failedRuns ?? null,          // Runs with wrong output / a crash before Accepted
     // what the extension's difficulty prior was built from, so Drill's prior
     // check doesn't have to re-fetch today's (drifted) acceptance rates
     difficulty: metaAll[a.slug]?.difficulty ?? cat.bySlug[a.slug]?.difficulty ?? null,
@@ -1798,13 +1800,17 @@ function renderProblemReadme(card, meta) {
   if (!history.length) {
     lines.push('_No reviews yet._');
   } else {
-    lines.push('| When | Grade | Result | Total | Read | Code | Lang |');
-    lines.push('| --- | --- | --- | --- | --- | --- | --- |');
+    lines.push('| When | Grade | Result | Total | Read | Code | Runs | Wrong submits | Lang |');
+    lines.push('| --- | --- | --- | --- | --- | --- | --- | --- | --- |');
     for (const h of history.slice().reverse()) {
       const when = new Date(h.t).toISOString().replace('T', ' ').slice(0, 16);
       const grade = buttonLabelFor(h.q);
       const result = h.submission?.status || '—';
-      lines.push(`| ${when} | ${grade} | ${result} | ${fmtSec(h.durationMs)} | ${fmtSec(h.readingMs)} | ${fmtSec(h.codingMs)} | ${h.lang || '—'} |`);
+      const f = h.factors;
+      // Runs: how many, and how many came back wrong (older entries didn't track them)
+      const runs = f?.runs == null ? '—' : f.failedRuns ? `${f.runs} (${f.failedRuns} wrong)` : String(f.runs);
+      const fails = f?.failsBeforeAc == null ? '—' : String(f.failsBeforeAc);
+      lines.push(`| ${when} | ${grade} | ${result} | ${fmtSec(h.durationMs)} | ${fmtSec(h.readingMs)} | ${fmtSec(h.codingMs)} | ${runs} | ${fails} | ${h.lang || '—'} |`);
     }
   }
   lines.push('');

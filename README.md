@@ -3,7 +3,7 @@
 Chrome extension that adds Anki-style spaced repetition to LeetCode and auto-commits your progress to a GitHub repo.
 
 - After an Accepted, a small corner bar asks *how hard was it?* Rate 1 (easy) to 4 (very hard), by click or key. Spaced repetition does the rest and adapts to lapses
-- Verdicts read from LeetCode's own judge response, so Run results, stale history and quick problem switches can't be misrecorded
+- Verdicts read from LeetCode's own judge response, so Run results, stale history and quick problem switches can't be misrecorded. Runs are tracked separately (how many, how many came back wrong, time to a first draft and to passing the samples) and show in each problem's history
 - Goals ("Google interview", Blind 75, your own list) shown as a radial growth view on the new-tab page
 - "Next up" recommendations from a learner model ported from Drill (`~/Coding/embed`), each shown with its predicted solve rate and the evidence behind it
 - Per-attempt factors: active time (reading vs coding), failed submissions before AC, editorial/solution peeks, hints, time to AC
@@ -61,7 +61,7 @@ How to read the graph:
 - **Phases** sit under the graph (e.g. "Company A 2026 · Company B 2026 · Unstructured"). Pick one to light up the problems you first solved during it; the rest fade but keep their places. Set phases in Options → *Prep phases*. Anything outside a phase, or solved only on NeetCode (no dates), is *Unstructured*. To seed them on first run without committing your own timeline, copy `extension/data/phases.example.json` to `phases.local.json` (git-ignored).
 
 - **Rating a solve**: after an Accepted, the card in the middle of LeetCode shows the problem and its difficulty. Press 1–4 for how hard it felt (1 easy … 4 hard). The number flashes up, and the predictor learns from it. Every rated solve counts as solved. Esc keeps the solve without scheduling a review. Drag the card anywhere and it opens there next time; double-click it to put it back in the middle.
-- **Strength**: hover a topic's name for how likely you are to solve a typical Medium there and where it ranks ("your 2nd weakest topic"); an opened topic shows it in the middle. It's judged by how cleanly you solve: first-try Accepteds count most, wrong submissions before Accepted, a hard feel (your 1–4) or hints count for less. Nothing is drawn on the ring for it.
+- **Strength**: hover a topic's name for how likely you are to solve a typical Medium there and where it ranks ("your 2nd weakest topic"); an opened topic shows it in the middle. It's judged by how cleanly you solve: first-try Accepteds count most, wrong submissions before Accepted, a hard feel (your 1–4) or hints count for less. Runs count too: a Run that comes back with wrong output (or crashes) costs a third of a wrong submission, a compile error costs nothing. Nothing is drawn on the ring for it.
 - **Subtopics**: click a topic's name to open it. Its problems slide round to fill the ring, split by subtopic (trees → LCA, BSTs, tree DP, construction, level order, DFS), each with its own count. Click a subtopic for a problem to try there; Esc or *← all topics* goes back.
 - **Stars**: ☆ on the rating bar (or **S**) marks a problem to come back to. *★ Starred* under the graph lights those up.
 - **Topic labels** are clickable: you get a suggested next problem on that arc (within your goal when it has some), and *another* steps through the top few.

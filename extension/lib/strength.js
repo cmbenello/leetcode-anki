@@ -11,8 +11,9 @@
 //     failing into its neighbours (a simulated weak topic came out 69%
 //     against 70–78% elsewhere; per topic, 47–74% against 77–87%);
 //   * a solve earns credit for how CLEANLY it went (cleanScore): full on the
-//     first try, less for each wrong submission before Accepted, less if it
-//     felt hard or took hints. When every Accepted is a full win, Elo just
+//     first try, less for each wrong submission before Accepted (and a third
+//     as much for each Run that gave wrong output), less if it felt hard or
+//     took hints. When every Accepted is a full win, Elo just
 //     climbs with every solve and strength becomes a count: 40 solves that
 //     each needed retries beat 10 first-try solves (90% vs 84%). With credit,
 //     ability settles where your expected score matches how cleanly you
@@ -28,11 +29,23 @@ export const CONFIDENT_N = 3;
 // credit for an Accepted after 0, 1, 2, 3+ wrong submissions
 export const FAIL_CREDIT = Object.freeze([1, 0.8, 0.65, 0.5]);
 export const HINT_CREDIT = 0.85;
+// A Run with wrong output (or a crash) counts as this much of a wrong
+// submission: it's a miss you caught yourself before the judge did.
+export const RUN_WEIGHT = 1 / 3;
+
+/** Credit for this many wrong tries (fractional: Runs count a third), interpolated along FAIL_CREDIT. */
+export function triesCredit(f) {
+  const last = FAIL_CREDIT.length - 1;
+  f = Math.max(0, f || 0);
+  if (f >= last) return FAIL_CREDIT[last];
+  const i = Math.floor(f), fr = f - i;
+  return FAIL_CREDIT[i] * (1 - fr) + FAIL_CREDIT[i + 1] * fr;
+}
 
 /** How cleanly an attempt went, in [0, 1]: the lower of tries and felt difficulty, less for hints. */
 export function cleanScore(a) {
   if (!a.correct) return 0;
-  const tries = FAIL_CREDIT[Math.min(Math.max(0, a.fails ?? 0), FAIL_CREDIT.length - 1)];
+  const tries = triesCredit((a.fails ?? 0) + RUN_WEIGHT * (a.failedRuns ?? 0));
   const felt = a.perceived != null ? perceivedScore(a.perceived) : 1;
   return Math.min(tries, felt) * (a.hints ? HINT_CREDIT : 1);
 }

@@ -124,7 +124,7 @@ leetcode-anki/
 - Run `npm test` (scheduler, learner model, goals) before wiring changes to UI.
 - Day keys are LOCAL time and come only from `lib/dates.js`; never `toISOString().slice(0, 10)`.
 - Never assume card records are well-formed: `getCards()` normalises them (`lib/cards.js`) because one bad record used to break every dashboard request. New-tab sections load independently and show their own errors; don't chain them.
-- Submission verdicts come from the judge endpoint via `content/inject.js`; the DOM observer is a fallback only.
+- Submission verdicts come from the judge endpoint via `content/inject.js`; the DOM observer is a fallback only. Runs (`interpret_solution` → `runcode_…/check/`) are posted as their own `kind: 'run'` and only feed attempt factors (`runs`, `failedRuns`, `firstRunMs`, `firstPassRunMs`); a Run must never become a submission. A Run's check says "Accepted" whenever the code ran: wrong output is `correct_answer: false`.
 - `lib/model.js` mirrors Drill (`~/Coding/embed/src/embed/engine.py`); keep constants in sync and cite the experiment.
 - A logged `pPred` must be the prediction as of the attempt's START (`factors.startedAt`), from earlier attempts only — the attempt's own verdict is stored before the grade and would otherwise leak in. Only `pPredV: 2` entries are trusted; `tests/background.test.js` guards this.
 - The rating card's 1–4 is how hard a solve FELT (1 easy … 4 hard), stored as `perceived` on the history entry. It is never a miss: every rated solve counts as solved, and the review timer just follows it. The predictor uses it as Elo partial credit (`PERCEIVED_SCORE` in `lib/model.js`). That weighting is extension-only and uncalibrated; it's in the Drill export so Drill can fit it.

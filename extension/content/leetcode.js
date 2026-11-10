@@ -195,6 +195,9 @@
       markCodingStarted();
     } else if (m.kind === 'submission') {
       onNetworkVerdict(m);
+    } else if (m.kind === 'run') {
+      // a Run for a problem you've since left belongs to that attempt, not this one
+      if (!m.slug || m.slug === currentSlug()) noteRun(m.outcome);
     }
   });
 
@@ -491,7 +494,8 @@
   // purposes, because the evidence is about the editorial, not about you.
   let attempt = null;
   function newAttempt() {
-    attempt = { peeked: false, hints: new Set(), fails: 0, acAtMs: null, firstTryAc: null, startedAt: Date.now() };
+    attempt = { peeked: false, hints: new Set(), fails: 0, acAtMs: null, firstTryAc: null, startedAt: Date.now(),
+                runs: { n: 0, wrong: 0, errors: 0, compile: 0, firstMs: null, firstPassMs: null } };
   }
   newAttempt();
   const PEEK_PATH = /\/(editorial|solutions?)(\/|$)/i;
@@ -515,6 +519,19 @@
       attempt.fails += 1;
     }
   }
+  // Runs (samples / custom tests) up to the first Accepted. Wrong output and
+  // crashes count toward how cleanly it went (lib/strength.js weighs them at
+  // a third of a wrong submission); compile errors are just typing.
+  function noteRun(outcome) {
+    if (!attempt || attempt.acAtMs != null) return;
+    const r = attempt.runs;
+    r.n += 1;
+    if (r.firstMs == null) r.firstMs = totalActiveMs();
+    if (outcome === 'pass') { if (r.firstPassMs == null) r.firstPassMs = totalActiveMs(); }
+    else if (outcome === 'wrong') r.wrong += 1;
+    else if (outcome === 'compile') r.compile += 1;
+    else r.errors += 1;
+  }
   function attemptFactors() {
     return {
       peeked: !!attempt?.peeked,
@@ -523,6 +540,10 @@
       timeToAcMs: attempt?.acAtMs ?? null,
       firstTryAc: attempt?.firstTryAc ?? null,
       startedAt: attempt?.startedAt ?? null,   // the model predicts as of this moment
+      runs: attempt?.runs.n ?? 0,              // Runs before the first Accepted
+      failedRuns: (attempt?.runs.wrong ?? 0) + (attempt?.runs.errors ?? 0),
+      firstRunMs: attempt?.runs.firstMs ?? null,        // active time to a first draft
+      firstPassRunMs: attempt?.runs.firstPassMs ?? null, // … to code that passes the samples
     };
   }
 
