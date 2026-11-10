@@ -16,30 +16,31 @@
 // Unknown units, tags or problems are dropped, numbers are clamped, and the
 // extension falls back to its own rules whenever there's no plan.
 //
-// The request goes to the Claude API with your own key (Options). The
-// extension has no build step, so this is the HTTP API called with fetch
-// rather than the SDK. Pure except callCoach at the bottom.
+// It runs on your own Claude Code: the extension sends the request to a
+// small local helper (native/coach-host.mjs, registered with Chrome by
+// native/install.sh), which runs `claude -p` with every tool off and the
+// plan's JSON schema, and passes the answer back. No API key; it uses
+// whatever account the claude CLI is logged in with, and its default model.
+// Pure: the native messaging lives in background.js.
 
 import { UNIT_BY_KEY } from './curriculum.js';
 
-export const COACH_MODEL = 'claude-opus-5-5';
+export const COACH_HOST = 'com.leetcode_anki.coach';   // native messaging host (native/install.sh)
 export const COACH_MIN_GAP_MS = 20 * 60e3;
 export const MAX_DRILLS = 3;
 export const NEED_RANGE = [3, 10];
-export const API_URL = 'https://api.anthropic.com/v1/messages';
-export const API_VERSION = '2026-10-21';
 
 export const COACH_SYSTEM = `You coach one student preparing for the ICPC. They want to do really well, and they are starting from little knowledge. Their practice runs through a browser extension with a fixed curriculum of units (a technique at a Codeforces rating band, opening once the units it builds on are done) and a daily set of problems from Codeforces and LeetCode.
 
 You get their curriculum progress, their recent attempts, the predictor's ability per concept, your previous plan, and a shortlist of problems you may assign. Return a plan in the given JSON shape.
 
 How to coach:
-- Read the attempts for evidence: wrong submissions and failed runs before Accepted, long times, problems that felt hard, editorial peeks, problems given up on. A weakness needs at least two attempts showing it; name those problems in the evidence.
+- Read the attempts for evidence: wrong submissions and failed runs before Accepted, long times, problems that felt hard, editorial peeks, problems given up on. A weakness needs at least two attempts showing it; its area is a few words and its evidence one line (at most 20 words) naming those problems.
 - focus: one or two keys (units or your drills) to work on now. Prefer finishing a unit they're close on, and don't let them skip a weak foundation that later units build on.
 - need: raise a unit's solve target (up to 10) where they pass but shakily, lower it (down to 3) where they're clearly strong. Leave units alone otherwise; the default is 5.
-- drills: at most three short extra branches for a specific, evidenced weakness, hanging off the unit it belongs to, with the Codeforces and/or LeetCode tags and a rating range that target it. Keep a previous drill (same key) while it's still needed; drop it once it's done or no longer relevant.
+- drills: at most three short extra branches for a specific, evidenced weakness, hanging off the unit it belongs to, with the Codeforces and/or LeetCode tags and a rating range that target it. Its label is 2-4 words (it's shown on a tree), its why one sentence. Keep a previous drill (same key) while it's still needed; drop it once it's done or no longer relevant.
 - picks: exactly the number of problems asked for, only ids from the shortlist. Mostly "learn" (around a 60-70% predicted chance), one "stretch" (harder, around 40%) when four or more are asked for, and use "review" only for a problem that revisits a weakness. Each "why" says in one short sentence what that problem trains.
-- note: two to four plain sentences to the student: what you see in their recent work and what to do next. Be specific (problems, numbers), honest about what's weak, and practical about ICPC: first-try correctness, implementation speed, reading the whole statement, edge cases.
+- note: at most 60 words, two or three plain sentences to the student: what you see in their recent work and what to do next. Be specific (problems, numbers), honest about what's weak, and practical about ICPC: first-try correctness, implementation speed, reading the whole statement, edge cases.
 - Stay consistent with your previous plan unless the new attempts give a reason to change it.`;
 
 // The plan's shape. Structured outputs can't express numeric bounds, so
@@ -83,6 +84,22 @@ export const PLAN_SCHEMA = {
 
 const ago = (t, now) => (t ? Math.max(0, Math.round((now - t) / 864e5)) : null);
 const clip = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+/** Shorten at a word boundary, with … when anything was cut. */
+export function clipWords(s, n) {
+  const t = clip(s, 10000);
+  if (t.length <= n) return t;
+  const cut = t.slice(0, n - 1), sp = cut.lastIndexOf(' ');
+  return `${(sp > n * 0.5 ? cut.slice(0, sp) : cut).replace(/[\s,;:–—-]+$/, '')}…`;
+}
+/** Keep whole sentences that fit; fall back to words. */
+export function clipSentences(s, n) {
+  const t = clip(s, 10000);
+  if (t.length <= n) return t;
+  const m = t.slice(0, n).match(/^.*[.!?](?=\s|$)/s);
+  return m && m[0].length > n * 0.4 ? m[0] : clipWords(t, n);
+}
+/** A name short enough for the tree: the part before a colon, or the first few words. */
+export const shortLabel = (s) => { const t = clip(s, 200), head = t.split(':')[0].trim(); return head.length >= 4 && head.length <= 26 ? head : clipWords(t, 26); };
 
 /**
  * The summary sent to the coach (a plain object; the caller JSON-encodes it).
@@ -141,9 +158,9 @@ export function validatePlan(raw, { cfTags = new Set(), lcTags = new Set(), cand
     if (key === 'drill-' || drills.some(x => x.key === key)) continue;
     const low = clamp(d.low, 800, 3400), high = clamp(Math.max(d.high, low + 100), low + 100, 3500);
     drills.push({
-      key, label: clip(d.label, 48) || 'drill', short: clip(d.label, 28) || 'drill', topic: parent.topic,
+      key, label: clipWords(d.label, 60) || 'drill', short: shortLabel(d.label) || 'drill', topic: parent.topic,
       band: [low, high], cf, lc, after: [parent.key], drill: true, need: clamp(d.solves, 2, 6),
-      why: clip(d.why, 200), since: prev.get(key)?.since ?? now,       // solves count from when it was added
+      why: clipSentences(d.why, 220), since: prev.get(key)?.since ?? now,       // solves count from when it was added
     });
   }
   const drillKeys = new Set(drills.map(d => d.key));
@@ -152,73 +169,36 @@ export function validatePlan(raw, { cfTags = new Set(), lcTags = new Set(), cand
   for (const x of raw.need || []) {
     if (!UNIT_BY_KEY[x?.unit] || need[x.unit] != null) continue;
     need[x.unit] = clamp(x.solves, NEED_RANGE[0], NEED_RANGE[1]);
-    needList.push({ unit: x.unit, solves: need[x.unit], why: clip(x.why, 160) });
+    needList.push({ unit: x.unit, solves: need[x.unit], why: clipSentences(x.why, 200) });
   }
   const picks = [];
   for (const x of raw.picks || []) {
     if (!candidateIds.has(x?.id) || picks.some(p => p.id === x.id)) continue;
-    picks.push({ id: x.id, slot: ['learn', 'stretch', 'review'].includes(x.slot) ? x.slot : 'learn', why: clip(x.why, 140) });
+    picks.push({ id: x.id, slot: ['learn', 'stretch', 'review'].includes(x.slot) ? x.slot : 'learn', why: clipSentences(x.why, 160) });
     if (picks.length >= n) break;
   }
   return {
-    note: clip(raw.note, 700),
-    weaknesses: (raw.weaknesses || []).slice(0, 3).map(w => ({ area: clip(w?.area, 60), evidence: clip(w?.evidence, 200) })).filter(w => w.area),
+    note: clipSentences(raw.note, 600),
+    weaknesses: (raw.weaknesses || []).slice(0, 3).map(w => ({ area: clipWords(w?.area, 60), evidence: clipWords(w?.evidence, 180) })).filter(w => w.area),
     focus: (raw.focus || []).filter(valid).slice(0, 2),
     need, needList, drills, picks, at: now,
   };
 }
 
-/** The request body for one coaching call. */
-export function coachRequest(input) {
+/** The message for the local helper: it runs claude with this system prompt, prompt and schema. */
+export function coachMessage(input) {
   return {
-    model: COACH_MODEL,
-    max_tokens: 16000,
-    output_config: { effort: 'high', format: { type: 'json_schema', schema: PLAN_SCHEMA } },
-    // on a policy decline, Anthropic's recommended fallback model answers instead
-    fallbacks: 'default',
+    type: 'coach',
     system: COACH_SYSTEM,
-    messages: [{ role: 'user', content: `Here is where the student is. Plan their next steps.\n\n${JSON.stringify(input)}` }],
+    schema: PLAN_SCHEMA,
+    prompt: `Here is where the student is. Plan their next steps.\n\n${JSON.stringify(input)}`,
   };
 }
 
-/** The plan JSON out of an API response, or an error that says why not. */
-export function parseCoachResponse(res) {
-  if (res?.stop_reason === 'refusal') throw new Error('the coach declined this request');
-  if (res?.stop_reason === 'max_tokens') throw new Error('the coach ran out of room before finishing its plan');
-  const text = (res?.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
-  if (!text) throw new Error('the coach answered with no plan');
-  try { return JSON.parse(text); } catch (e) { throw new Error('the coach’s plan wasn’t valid JSON'); }
-}
-
-/** POST to the Claude API with the student's key. Throws an Error with a readable message. */
-export async function callCoach(apiKey, input, { fetchImpl = fetch } = {}) {
-  let res;
-  try {
-    res = await fetchImpl(API_URL, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': API_VERSION,
-        'anthropic-beta': 'server-side-fallback-2026-07-01',
-        // the request comes from an extension page; the API asks callers to opt in to that
-        'anthropic-dangerous-direct-browser-access': 'true',
-      },
-      body: JSON.stringify(coachRequest(input)),
-    });
-  } catch (e) {
-    throw new Error('couldn’t reach the Claude API (offline?)');
-  }
-  if (!res.ok) {
-    let msg = '';
-    try { msg = (await res.json())?.error?.message || ''; } catch (e) { /* not JSON */ }
-    const why = res.status === 401 ? 'the API key was rejected'
-      : res.status === 429 ? 'rate limited, will try again later'
-      : res.status === 529 || res.status >= 500 ? 'the Claude API is busy, will try again later'
-      : `the Claude API said ${res.status}${msg ? `: ${msg}` : ''}`;
-    const err = new Error(why);
-    err.status = res.status;
-    throw err;
-  }
-  return parseCoachResponse(await res.json());
+/** What the extension should tell you when the helper can't be reached (chrome.runtime.lastError text). */
+export function helperError(message = '') {
+  if (/not found/i.test(message)) return 'the coach helper isn’t installed: run sh native/install.sh in the repo';
+  if (/forbidden/i.test(message)) return 'the coach helper doesn’t know this extension: run sh native/install.sh <id from Options>';
+  if (/exited|disconnect/i.test(message)) return 'the coach helper stopped: run sh native/install.sh again (node or claude may have moved)';
+  return message || 'couldn’t reach the coach helper';
 }

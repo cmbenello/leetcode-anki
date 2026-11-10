@@ -389,10 +389,16 @@ const fmtAgo = (t) => {
   return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`;
 };
 function renderCoach(c) {
-  $('#coach-off').hidden = !!c?.on;
+  $('#coach-off').hidden = !!c?.on || c?.enabled === false;
   $('#coach').hidden = !c?.on;
-  if (!c?.on) return;
-  $('#coach-when').textContent = c.busy ? 'thinking…' : c.error ? `couldn’t update: ${c.error}` : c.at ? `updated ${fmtAgo(c.at)}` : 'no plan yet';
+  if (!c?.on) {
+    $('#coach-off-text').textContent = c?.helper && !c.helper.ok
+      ? `The coach isn’t reachable (${c.helper.error}).`
+      : 'Want Claude to coach this through your Claude Code?';
+    return;
+  }
+  $('#coach-when').textContent = c.busy ? 'thinking…' : c.error ? `couldn’t update: ${c.error}`
+    : c.at ? `updated ${fmtAgo(c.at)}${c.model ? ` · ${c.model}` : ''}` : 'no plan yet';
   $('#coach-note').textContent = c.note || (c.at ? '' : 'The coach plans as soon as there’s something to go on, or ask it now.');
   const ul = $('#coach-weak');
   ul.textContent = '';

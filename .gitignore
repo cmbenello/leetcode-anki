@@ -7,3 +7,6 @@ node_modules/
 .idea/
 # personal prep-phase seed (your own recruiting timeline): see extension/data/phases.example.json
 extension/data/*.local.json
+
+# the coach helper wrapper: written by native/install.sh with paths on this machine
+native/coach-host.sh

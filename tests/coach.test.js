@@ -1,7 +1,7 @@
 // Run with:  node tests/coach.test.js
 // The ICPC coach: what goes to Claude, and how its plan is checked before the extension uses it.
 import assert from 'node:assert/strict';
-import { coachInput, validatePlan, coachRequest, parseCoachResponse, callCoach, PLAN_SCHEMA, COACH_MODEL } from '../extension/lib/coach.js';
+import { coachInput, validatePlan, coachMessage, helperError, clipWords, clipSentences, shortLabel, PLAN_SCHEMA, COACH_SYSTEM } from '../extension/lib/coach.js';
 import { curriculumState } from '../extension/lib/curriculum.js';
 
 const tests = [];
@@ -76,34 +76,29 @@ test('what goes to Claude: progress, attempts and a shortlist, nothing personal'
   assert.ok(!/@|token|handle|github/i.test(text), 'no emails, tokens or handles');
 });
 
-test('the request: Opus 5.5, structured output in the plan schema, server-side fallback, no sampling knobs', () => {
-  const body = coachRequest({ x: 1 });
-  assert.equal(body.model, COACH_MODEL);
-  assert.equal(body.model, 'claude-opus-5-5');
-  assert.deepEqual(body.output_config.format, { type: 'json_schema', schema: PLAN_SCHEMA });
-  assert.equal(body.fallbacks, 'default');
-  for (const k of ['temperature', 'top_p', 'top_k', 'thinking']) assert.ok(!(k in body), `no ${k}`);
+test('the message for the helper: the coach prompt, the plan schema, the summary as JSON', () => {
+  const m = coachMessage({ x: 1 });
+  assert.equal(m.type, 'coach');
+  assert.equal(m.system, COACH_SYSTEM);
+  assert.equal(m.schema, PLAN_SCHEMA);
+  assert.ok(m.prompt.endsWith('{"x":1}'));
   const walk = (o) => { if (o?.type === 'object') { assert.equal(o.additionalProperties, false); Object.values(o.properties).forEach(walk); } if (o?.items) walk(o.items); };
   walk(PLAN_SCHEMA);
 });
 
-test('responses: refusals and cut-off answers become readable errors', async () => {
-  assert.throws(() => parseCoachResponse({ stop_reason: 'refusal', content: [] }), /declined/);
-  assert.throws(() => parseCoachResponse({ stop_reason: 'max_tokens', content: [] }), /ran out of room/);
-  assert.deepEqual(parseCoachResponse({ stop_reason: 'end_turn', content: [{ type: 'text', text: '{"note":"hi"}' }] }), { note: 'hi' });
-  let sent;
-  const ok = await callCoach('sk-test', { a: 1 }, { fetchImpl: async (url, init) => {
-    sent = { url, init };
-    return { ok: true, json: async () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: '{"note":"ok"}' }] }) };
-  } });
-  assert.deepEqual(ok, { note: 'ok' });
-  assert.equal(sent.url, 'https://api.anthropic.com/v1/messages');
-  assert.equal(sent.init.headers['x-api-key'], 'sk-test');
-  assert.equal(sent.init.headers['anthropic-version'], '2026-10-21');
-  assert.equal(sent.init.headers['anthropic-beta'], 'server-side-fallback-2026-07-01');
-  await assert.rejects(callCoach('bad', {}, { fetchImpl: async () => ({ ok: false, status: 401, json: async () => ({ error: { message: 'invalid x-api-key' } }) }) }),
-    /API key was rejected/);
-  await assert.rejects(callCoach('k', {}, { fetchImpl: async () => { throw new TypeError('Failed to fetch'); } }), /offline/);
+test('long text is cut at sentences and words, never mid-word; drill names fit the tree', () => {
+  const note = 'One two three. Four five six seven. ' + 'x '.repeat(400);
+  assert.equal(clipSentences(note, 60), 'One two three. Four five six seven.');
+  assert.equal(clipWords('Heap simulation and custom comparators', 26), 'Heap simulation and…');
+  assert.equal(shortLabel('First-try accepted: careful implementation'), 'First-try accepted');
+  assert.equal(shortLabel('Backtracking and bitmask overlap'), 'Backtracking and bitmask…');
+  assert.equal(shortLabel('reading input'), 'reading input');
+});
+
+test('helper problems read as what to do about them', () => {
+  assert.match(helperError('Specified native messaging host not found.'), /install\.sh/);
+  assert.match(helperError('Access to the specified native messaging host is forbidden.'), /doesn’t know this extension/);
+  assert.match(helperError('Native host has exited.'), /stopped/);
 });
 
 let failed = 0;

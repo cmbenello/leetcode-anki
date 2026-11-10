@@ -147,7 +147,7 @@ $('#export').addEventListener('click', async () => {
   const data = {
     cards: await getCards(),
     stats: await getStats(),
-    settings: { ...(await getSettings()), anthropicApiKey: undefined },   // never put the Claude key in an export
+    settings: await getSettings(),
     exportedAt: new Date().toISOString(),
   };
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -256,25 +256,32 @@ async function refreshCf() {
 })();
 
 // ---------- ICPC coach ----------
+// The coach runs your claude CLI through a local helper (native/install.sh).
+// The install command carries this extension's id, so Chrome lets it talk
+// to the helper.
 (async () => {
   const st = await getSettings();
-  $('#coach-key').value = st.anthropicApiKey || '';
+  $('#coach-install').textContent = `sh native/install.sh ${chrome.runtime.id}`;
   $('#coach-on').checked = st.coachEnabled !== false;
   const show = (t) => { $('#coach-status').textContent = t; };
-  show(st.anthropicApiKey ? (st.coachEnabled === false ? 'Coach is off.' : 'Coach is on.') : 'No key: the curriculum runs on its own rules.');
+  const check = async () => {
+    show('Checking…');
+    const r = await send('coachPing');
+    show(r?.ok ? `Ready: ${r.version}.` : `Not set up yet: ${r?.error || 'no answer'}`);
+    return r?.ok;
+  };
   $('#coach-on').addEventListener('change', async () => {
     await setSettings({ coachEnabled: $('#coach-on').checked });
     show($('#coach-on').checked ? 'Coach is on.' : 'Coach is off.');
   });
-  $('#coach-save').addEventListener('click', async () => {
-    const key = $('#coach-key').value.trim();
-    await setSettings({ anthropicApiKey: key, coachEnabled: $('#coach-on').checked });
-    if (!key) { show('No key: the curriculum runs on its own rules.'); return; }
-    if (!$('#coach-on').checked) { show('Saved. Coach is off.'); return; }
-    show('Asking the coach… (this can take a minute)');
+  $('#coach-check').addEventListener('click', check);
+  $('#coach-ask').addEventListener('click', async () => {
+    if (!(await check())) return;
+    show('Asking the coach… (claude can take a minute or two)');
     const r = await send('coachRefresh');
     show(r?.ok ? 'The coach updated your plan. Open a new tab and pick ICPC to see it.' : `The coach couldn’t answer: ${r?.error || 'no response'}`);
   });
+  check();
 })();
 
 // ---------- prep phases ----------

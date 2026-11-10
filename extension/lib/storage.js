@@ -42,8 +42,7 @@ const DEFAULT_SETTINGS = {
   dailyCount: 4,
   // the ICPC curriculum counts solves from this day on (ms; set the first time it's shown)
   icpcSince: null,
-  // the ICPC coach: your Claude API key (stays in this browser) and an off switch
-  anthropicApiKey: '',
+  // the ICPC coach (runs your claude CLI through native/install.sh's helper): an off switch
   coachEnabled: true,
 
   // Daily reminder

@@ -182,20 +182,21 @@
     </section>
 
     <section>
-      <h2>ICPC coach (Claude)</h2>
+      <h2>ICPC coach (Claude Code)</h2>
       <p class="hint">
-        With a Claude API key, Claude coaches the ICPC curriculum: after you solve something (at most every
-        20 minutes) it reads your curriculum progress and recent attempts, then picks the units to focus on,
-        raises the bar where you're shaky, adds small drill branches to the tree for a weakness it can point
-        to, chooses today's problems and leaves you a note. It sends problem names, tags, ratings and how each
-        attempt went (time, wrong submissions, failed runs, how hard it felt), nothing else. Each update is
-        one request to Claude Opus 5.5 on your key, roughly 10 cents. The key stays in this browser.
-        Get one at console.anthropic.com.
+        Claude coaches the ICPC curriculum through your own <code>claude</code> CLI, so no API key: it uses
+        whatever account Claude Code is logged in with. After you solve something (at most every 20 minutes)
+        it reads your curriculum progress and recent attempts, then picks the units to focus on, raises the
+        bar where you're shaky, adds small drill branches to the tree, chooses today's problems and leaves you
+        a note. It sends problem names, tags, ratings and how each attempt went; Claude runs with every tool
+        off, so it can't touch your files.
       </p>
+      <p class="hint">One-time setup: in a terminal, from the repo folder, run</p>
+      <pre id="coach-install" class="coach-install"></pre>
       <div class="row">
-        <label class="inline">API key <input id="coach-key" type="password" placeholder="sk-ant-…" autocomplete="off" spellcheck="false" /></label>
         <label class="inline"><input id="coach-on" type="checkbox" checked /> Coach on</label>
-        <button id="coach-save" type="button">Save &amp; ask now</button>
+        <button id="coach-check" type="button">Check setup</button>
+        <button id="coach-ask" type="button">Ask now</button>
       </div>
       <div class="row"><span id="coach-status" class="hint"></span></div>
     </section>

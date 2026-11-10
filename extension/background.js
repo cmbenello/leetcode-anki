@@ -21,7 +21,7 @@ import { primaryTopic, topicTags, TOPICS } from './lib/topics.js';
 import { subtopicOf, subtopicTags, subtopicLabel } from './lib/subtopics.js';
 import { topicStrength, cleanScore } from './lib/strength.js';
 import { curriculumState, pickDaily, lcRating, inUnit, UNIT_BY_KEY, ICPC_TOPICS, LEARN_P } from './lib/curriculum.js';
-import { coachInput, validatePlan, callCoach, COACH_MIN_GAP_MS, COACH_MODEL } from './lib/coach.js';
+import { coachInput, validatePlan, coachMessage, helperError, COACH_HOST, COACH_MIN_GAP_MS } from './lib/coach.js';
 import { solvesFrom, settleCoverage, dueFamilies, RANK, COVER_MIN } from './lib/sisters.js';
 import { parseSnapshot, compactSubs, mergeSubs, cfAttempts, cfSolved, fetchCfCatalog, fetchCfStatus, drillCfId, isCf, cfUrl } from './lib/codeforces.js';
 
@@ -109,6 +109,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         case 'getUnitPicks': {
           sendResponse(await getUnitPicks(msg.unit, msg.k || 5));
+          break;
+        }
+        case 'coachPing': {
+          sendResponse(await pingHelper());
           break;
         }
         case 'coachRefresh': {
@@ -1258,14 +1262,44 @@ async function getToday({ swap = null } = {}) {
   };
 }
 
-// ---------- the ICPC coach (Claude) ----------
+// ---------- the ICPC coach (Claude, through your claude CLI) ----------
 // lib/coach.js: after solves, at most every COACH_MIN_GAP_MS, Claude gets a
 // summary of the curriculum and your recent attempts and sends back a plan
-// (focus, solve targets, drill branches, today's picks, a note). Only with
-// your own API key, set in Options; without one, the curriculum runs on its
-// own rules as before.
+// (focus, solve targets, drill branches, today's picks, a note). It runs on
+// your own Claude Code through a local helper (native/coach-host.mjs, set up
+// by native/install.sh); without the helper, the curriculum runs on its own
+// rules as before.
 const COACH_KEY = 'coachPlan';            // { plan, at, tried, attemptsSeen, error, errorAt, model }
+const HELPER_KEY = 'coachHelper';         // { ok, version, error, at }: is the helper installed and working?
 async function getCoach() { return (await chrome.storage.local.get(COACH_KEY))[COACH_KEY] || null; }
+async function getHelper() { return (await chrome.storage.local.get(HELPER_KEY))[HELPER_KEY] || null; }
+
+// one request to the helper; it keeps the worker alive while claude thinks
+function askHelper(msg, timeoutMs = 6 * 60e3) {
+  return new Promise((resolve) => {
+    let port = null, done = false;
+    const finish = (r) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      try { port?.disconnect(); } catch (e) { /* already gone */ }
+      resolve(r);
+    };
+    const timer = setTimeout(() => finish({ ok: false, error: 'the coach took too long to answer' }), timeoutMs);
+    try { port = chrome.runtime.connectNative(COACH_HOST); }
+    catch (e) { finish({ ok: false, error: helperError(e?.message), helper: false }); return; }
+    port.onMessage.addListener((m) => finish(m || { ok: false, error: 'the coach helper sent nothing back' }));
+    port.onDisconnect.addListener(() => finish({ ok: false, error: helperError(chrome.runtime.lastError?.message || 'disconnected'), helper: false }));
+    port.postMessage(msg);
+  });
+}
+
+async function pingHelper() {
+  const r = await askHelper({ type: 'ping' }, 30e3);
+  const st = { ok: !!r.ok, version: r.version || null, error: r.ok ? null : r.error, at: Date.now() };
+  await chrome.storage.local.set({ [HELPER_KEY]: st });
+  return st;
+}
 const planOpts = (plan) => (plan ? { drills: plan.drills || [], need: plan.need || {}, focus: plan.focus || [] } : {});
 
 // today's set with the coach's picks in front: they replace the rule-picked
@@ -1312,8 +1346,10 @@ function coachRefresh({ force = false } = {}) {
 
 async function runCoach(force) {
   const settings = await getSettings();
-  const key = String(settings.anthropicApiKey || '').trim();
-  if (!key || settings.coachEnabled === false) return { ok: false, off: true };
+  if (settings.coachEnabled === false) return { ok: false, off: true };
+  let helper = await getHelper();
+  if (!helper || (!helper.ok && (force || Date.now() - helper.at > 3600e3))) helper = await pingHelper();
+  if (!helper.ok) return { ok: false, error: helper.error, helper: false };
   const prev = await getCoach();
   const ls = await curriculumInputs();
   const now = Date.now();
@@ -1353,10 +1389,14 @@ async function runCoach(force) {
                              today: today?.day === todayKey() ? today.items : [], n, since: ls.since, now });
   coachCalling = true;
   try {
-    const raw = await callCoach(key, input);
+    const r = await askHelper(coachMessage(input));
+    if (!r.ok) {
+      if (r.helper === false) await chrome.storage.local.set({ [HELPER_KEY]: { ok: false, error: r.error, at: Date.now() } });
+      throw new Error(r.error || 'the coach couldn’t answer');
+    }
     const { cfTags, lcTags } = knownTags(ls);
-    const v = validatePlan(raw, { cfTags, lcTags, candidateIds: new Set(candidates.map(c => c.id)), prevDrills: plan?.drills || [], n, now });
-    await chrome.storage.local.set({ [COACH_KEY]: { plan: v, at: now, tried: now, attemptsSeen: ls.attempts.length, error: null, model: COACH_MODEL } });
+    const v = validatePlan(r.plan, { cfTags, lcTags, candidateIds: new Set(candidates.map(c => c.id)), prevDrills: plan?.drills || [], n, now });
+    await chrome.storage.local.set({ [COACH_KEY]: { plan: v, at: now, tried: now, attemptsSeen: ls.attempts.length, error: null, model: r.model || null } });
     return { ok: true, plan: v };
   } catch (e) {
     await chrome.storage.local.set({ [COACH_KEY]: { ...(prev || {}), tried: now, error: e.message, errorAt: now } });
@@ -1368,9 +1408,12 @@ async function runCoach(force) {
 
 async function coachSummary(coach) {
   const st = await getSettings();
-  const on = !!String(st.anthropicApiKey || '').trim() && st.coachEnabled !== false;
+  const helper = await getHelper();
+  if (!helper && st.coachEnabled !== false) pingHelper().catch(() => {});   // first look: is the helper there?
+  const on = st.coachEnabled !== false && !!helper?.ok;
   const p = coach?.plan;
-  return { on, at: p?.at ?? null, note: p?.note || null, weaknesses: p?.weaknesses || [], focus: p?.focus || [],
+  return { on, enabled: st.coachEnabled !== false, helper: helper ? { ok: helper.ok, error: helper.error, version: helper.version } : null,
+           model: coach?.model || null, at: p?.at ?? null, note: p?.note || null, weaknesses: p?.weaknesses || [], focus: p?.focus || [],
            need: p?.needList || [], error: coach?.error && (!p || coach.errorAt > p.at) ? coach.error : null,
            busy: coachCalling };
 }

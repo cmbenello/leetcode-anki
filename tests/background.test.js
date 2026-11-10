@@ -26,7 +26,22 @@ globalThis.chrome = {
     },
     onChanged: { addListener: (f) => storageListeners.push(f) },
   },
-  runtime: { onMessage: { addListener: (f) => { onMessage = f; } }, onInstalled: noop, onStartup: noop, getURL: (p) => p, id: 't' },
+  runtime: { onMessage: { addListener: (f) => { onMessage = f; } }, onInstalled: noop, onStartup: noop, getURL: (p) => p, id: 't',
+    // the coach's local helper, when a test stands one in (globalThis.__helper); otherwise "not installed"
+    connectNative: () => {
+      const msgL = [], discL = [];
+      const port = {
+        onMessage: { addListener: (f) => msgL.push(f) }, onDisconnect: { addListener: (f) => discL.push(f) },
+        disconnect: () => {},
+        postMessage: (m) => setTimeout(async () => {
+          if (!globalThis.__helper) { globalThis.chrome.runtime.lastError = { message: 'Specified native messaging host not found.' }; discL.forEach(f => f()); globalThis.chrome.runtime.lastError = undefined; return; }
+          const r = await globalThis.__helper(m);
+          msgL.forEach(f => f(r));
+        }, 0),
+      };
+      return port;
+    },
+  },
   webNavigation: { onHistoryStateUpdated: noop },
   alarms: { create() {}, clear: async () => true, onAlarm: noop },
   notifications: { create() {}, clear() {}, onClicked: noop },
@@ -39,7 +54,7 @@ const EXT_DIR = new URL('../extension/', import.meta.url);
 // A personal, git-ignored *.local.json never leaks into tests: a test sets
 // `localSeed` when it wants one.
 let localSeed = null;
-globalThis.fetch = async (url, init) => {
+globalThis.fetch = async (url) => {
   const u = String(url);
   if (/\.local\.json$/.test(u)) {
     return localSeed ? { ok: true, status: 200, json: async () => localSeed } : { ok: false, status: 404, json: async () => ({}) };
@@ -48,8 +63,6 @@ globalThis.fetch = async (url, init) => {
     const body = readFileSync(new URL(u, EXT_DIR), 'utf8');
     return { ok: true, status: 200, json: async () => JSON.parse(body), text: async () => body };
   }
-  // the Claude API, when a test stands one in (the coach)
-  if (u.startsWith('https://api.anthropic.com/') && globalThis.__claude) return globalThis.__claude(u, init);
   return { ok: false, status: 503, json: async () => ({}), text: async () => '' };
 };
 const quiet = console.warn; console.warn = () => {};
@@ -311,44 +324,45 @@ test('ICPC: the curriculum starts from scratch, so old solves tick nothing off; 
   assert.equal(sw.items[0].slot, r.items[0].slot);
 });
 
-test('ICPC coach: with a key, Claude\'s plan sets the focus, adds a drill and picks today\'s problems', async () => {
+test('ICPC coach: through the claude CLI helper, the plan sets the focus, adds a drill and picks today\'s problems', async () => {
   freshStore();
-  let calls = 0, body = null;
-  globalThis.__claude = async (url, init) => {
-    calls++;
-    body = JSON.parse(init.body);
-    assert.equal(init.headers['x-api-key'], 'sk-test');
-    const input = JSON.parse(body.messages[0].content.split('\n\n').slice(1).join('\n\n'));
-    const ids = input.shortlist.map(c => c.id);
-    const plan = {
-      note: 'Start with implementation; read every statement to the end.', weaknesses: [],
-      focus: ['impl'], need: [{ unit: 'impl', solves: 6, why: 'build speed first' }],
-      drills: [{ key: 'io', label: 'fast input & output', parent: 'impl', cfTags: ['implementation'], lcTags: [], low: 800, high: 1100, solves: 2, why: 'ICPC I/O' }],
-      picks: [{ id: ids[0], slot: 'learn', why: 'warm-up' }, { id: ids[1], slot: 'learn', why: 'loops' }, { id: 'made-up-id', slot: 'learn', why: 'x' }],
-    };
-    return { ok: true, status: 200, json: async () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(plan) }] }) };
-  };
+  let calls = 0, msg = null;
   try {
     let r = await send({ kind: 'getToday' });
-    assert.equal(r.coach.on, false, 'off without a key');
-    assert.equal(calls, 0);
-    store.settings = { ...(store.settings || {}), anthropicApiKey: 'sk-test' };
+    assert.equal(r.coach.on, false, 'off until the helper answers');
+    const c0 = await send({ kind: 'coachRefresh' });
+    assert.ok(!c0.ok && /install\.sh/.test(c0.error), 'no helper: says how to install it');
+    globalThis.__helper = async (m) => {
+      if (m.type === 'ping') return { ok: true, version: '2.1.318 (Claude Code)' };
+      calls++;
+      msg = m;
+      const input = JSON.parse(m.prompt.split('\n\n').slice(1).join('\n\n'));
+      const ids = input.shortlist.map(c => c.id);
+      return { ok: true, model: 'claude-fable-5-2', plan: {
+        note: 'Start with implementation; read every statement to the end.', weaknesses: [],
+        focus: ['impl'], need: [{ unit: 'impl', solves: 6, why: 'build speed first' }],
+        drills: [{ key: 'io', label: 'fast input & output', parent: 'impl', cfTags: ['implementation'], lcTags: [], low: 800, high: 1100, solves: 2, why: 'ICPC I/O' }],
+        picks: [{ id: ids[0], slot: 'learn', why: 'warm-up' }, { id: ids[1], slot: 'learn', why: 'loops' }, { id: 'made-up-id', slot: 'learn', why: 'x' }],
+      } };
+    };
     const c = await send({ kind: 'coachRefresh' });
     assert.ok(c.ok, c.error);
     assert.equal(calls, 1);
-    assert.equal(body.model, 'claude-opus-5-5');
+    assert.equal(msg.type, 'coach');
+    assert.ok(msg.schema && msg.system, 'the plan schema and the coach prompt go to claude');
     r = await send({ kind: 'getToday' });
     assert.ok(r.coach.on && r.coach.note.startsWith('Start with implementation'));
+    assert.equal(r.coach.model, 'claude-fable-5-2');
     assert.equal(r.units.find(u => u.key === 'impl').need, 6);
     const drill = r.units.find(u => u.drill);
     assert.ok(drill && drill.key === 'drill-io' && drill.after[0] === 'impl', 'the drill hangs off implementation');
     const coached = r.items.filter(x => x.coach);
     assert.deepEqual(coached.map(x => x.coach), ['warm-up', 'loops'], 'its picks lead today; the made-up id is dropped');
-    assert.equal(r.items.length, 4, 'the rules fill the rest');
+    assert.deepEqual(r.items.map(x => x.slot), ['learn', 'learn', 'learn', 'stretch'], 'the set keeps its shape (no backlog here, so no review)');
     await send({ kind: 'getToday' });
     assert.equal(calls, 1, 'nothing new: no second call');
   } finally {
-    delete globalThis.__claude;
+    delete globalThis.__helper;
   }
 });
 
