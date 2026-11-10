@@ -19,9 +19,10 @@ import { sanitizeCards } from './lib/cards.js';
 import { validatePhases, normalizePhases, phasesFor, phaseSummary } from './lib/phases.js';
 import { primaryTopic, topicTags, TOPICS } from './lib/topics.js';
 import { subtopicOf, subtopicTags, subtopicLabel } from './lib/subtopics.js';
-import { topicStrength } from './lib/strength.js';
-import { solvesFrom, settleCoverage, dueFamilies, RANK } from './lib/sisters.js';
-import { parseSnapshot, compactSubs, mergeSubs, cfAttempts, cfSolved, fetchCfCatalog, fetchCfStatus, drillCfId, isCf } from './lib/codeforces.js';
+import { topicStrength, cleanScore } from './lib/strength.js';
+import { curriculumState, pickDaily, lcRating, UNIT_BY_KEY, ICPC_TOPICS } from './lib/curriculum.js';
+import { solvesFrom, settleCoverage, dueFamilies, RANK, COVER_MIN } from './lib/sisters.js';
+import { parseSnapshot, compactSubs, mergeSubs, cfAttempts, cfSolved, fetchCfCatalog, fetchCfStatus, drillCfId, isCf, cfUrl } from './lib/codeforces.js';
 
 const LANG_EXT = {
   python: 'py', python3: 'py',
@@ -103,6 +104,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         case 'cfSync': {
           sendResponse(await cfSync({ force: true }));
+          break;
+        }
+        case 'getToday': {
+          sendResponse(await getToday({ swap: msg.swap || null }));
           break;
         }
         case 'getCfState': {
@@ -1095,6 +1100,125 @@ function ensureCfCatalog({ force = false } = {}) {
       cfCatalogFetching = null;
     }
   })();
+}
+
+// ---------- ICPC curriculum + daily set ----------
+// lib/curriculum.js: units in an order that builds, done after enough clean
+// solves in their band (from either site), and a daily set of `dailyCount`
+// problems: your current units, one stretch, and one review (the sister for
+// your biggest Due-now area). The set is made once per day and kept, so it
+// doesn't reshuffle every time a tab opens; ✓ marks what you've solved since.
+const DAILY_KEY = 'dailySet';           // { day, n, made, items }
+const DAILY_LOG_KEY = 'dailyLog';       // { [day]: { n, done } }
+
+/** A problem in curriculum terms, or null. */
+function curriculumItem(slug, cat, cf) {
+  if (isCf(slug)) {
+    const r = cf.bySlug[slug];
+    return r ? { slug, site: 'codeforces', rating: r.rating, cfTags: r.tags, concepts: r.concepts, title: r.title, solved: r.solved, url: cfUrl(slug) } : null;
+  }
+  const r = cat.bySlug[slug];
+  return r ? { slug, site: 'leetcode', rating: lcRating(r), lcTags: r.tags || [], title: r.title || slug, difficulty: r.difficulty,
+               acRate: r.acRate, paid: r.paid, url: `https://leetcode.com/problems/${slug}/` } : null;
+}
+
+async function curriculumInputs() {
+  await cfIndex();
+  const ls = await learnerState();
+  const solves = [];
+  for (const a of ls.attempts) {
+    if (!a.correct || cleanScore(a) < COVER_MIN) continue;
+    const p = curriculumItem(a.slug, ls.cat, ls.cf);
+    if (p) solves.push({ ...p, t: a.ts > 1 ? a.ts : 0 });
+  }
+  return { ...ls, solves };
+}
+
+function dailyPool(ls, exclude) {
+  const tried = new Set([...ls.attempts.map(a => a.slug), ...Object.keys(ls.cards), ...exclude]);
+  const pool = [];
+  for (const r of ls.cf.rows) if (!tried.has(r.slug)) pool.push(curriculumItem(r.slug, ls.cat, ls.cf));
+  for (const r of ls.cat.rows) if (!r.paid && !tried.has(r.slug)) pool.push(curriculumItem(r.slug, ls.cat, ls.cf));
+  return pool.filter(Boolean);
+}
+
+const predictItem = (st, p, now) => {
+  try { return predict(st, { slug: p.slug, tags: p.site === 'codeforces' ? p.concepts : p.lcTags }, now).p; } catch (e) { return 0.5; }
+};
+
+async function reviewPick(ls, skip = new Set()) {
+  try {
+    // the area whose sister clears the most for the least risk: a day's
+    // review should be a likely solve, not the 30% Hard of the biggest area
+    const fams = ((await getDueList()).families || []).filter(x => x.sister && !skip.has(x.sister.slug));
+    const value = (x) => Math.min(x.sister.covers ?? x.cards.length, 5) / 5 - 1.5 * Math.abs((x.sister.p ?? 0.5) - 0.65);
+    const f = fams.sort((a, b) => value(b) - value(a))[0];
+    if (!f) return null;
+    const p = curriculumItem(f.sister.slug, ls.cat, ls.cf);
+    return p && { ...p, area: f.label, covers: f.sister.covers ?? f.cards.length, p: f.sister.p };
+  } catch (e) { return null; }
+}
+
+async function getToday({ swap = null } = {}) {
+  cfSync().catch(() => {});
+  const n = Math.max(2, Math.min(8, Number((await getSettings()).dailyCount) || 4));
+  const day = todayKey();
+  const ls = await curriculumInputs();
+  const state = curriculumState(ls.solves);
+  const now = Date.now();
+  let saved = (await chrome.storage.local.get(DAILY_KEY))[DAILY_KEY];
+  const seed = [...`${day}:${swap || ''}`].reduce((h, ch) => (Math.imul(h, 31) + ch.charCodeAt(0)) | 0, 11);
+  const rng = mulberry32(seed);
+  if (!saved || saved.day !== day || saved.n !== n) {
+    const review = await reviewPick(ls);
+    const items = pickDaily({ state, pool: dailyPool(ls, []), pOf: (p) => predictItem(ls.st, p, now), review, n, rng });
+    saved = { day, n, made: now, items };
+  } else if (swap) {
+    // swap one: same kind of slot, anything not already in the set
+    const i = saved.items.findIndex(x => x.slug === swap);
+    if (i >= 0) {
+      const old = saved.items[i];
+      const keep = new Set([...saved.items.map(x => x.slug), ...(saved.swapped || [])]);
+      let next = null;
+      if (old.slot === 'review' && old.area) next = await reviewPick(ls, keep);
+      if (!next) {
+        const st1 = old.unit ? { ...state, current: [old.unit] } : state;
+        const cands = pickDaily({ state: st1, pool: dailyPool(ls, [...keep]), pOf: (p) => predictItem(ls.st, p, now),
+                                  review: null, n: 4, rng });
+        next = cands.find(x => x.slot === old.slot) || cands[0] || null;
+      }
+      if (next) {
+        saved.items[i] = { ...next, slot: old.slot, unit: next.unit ?? old.unit };
+        saved.swapped = [...(saved.swapped || []), swap];
+      }
+    }
+  }
+  await chrome.storage.local.set({ [DAILY_KEY]: saved });
+  // ✓ = solved since the set was made (a Codeforces solve shows after its next sync)
+  const solvedAt = new Map();
+  for (const a of ls.attempts) if (a.correct && a.ts >= saved.made - 60e3) solvedAt.set(a.slug, a.ts);
+  const items = saved.items.map(x => ({ ...x, done: solvedAt.has(x.slug), unitLabel: x.unit ? UNIT_BY_KEY[x.unit]?.label : null }));
+  const done = items.filter(x => x.done).length;
+  const log = (await chrome.storage.local.get(DAILY_LOG_KEY))[DAILY_LOG_KEY] || {};
+  if (!log[day] || log[day].done !== done || log[day].n !== items.length) {
+    log[day] = { n: items.length, done };
+    await chrome.storage.local.set({ [DAILY_LOG_KEY]: log });
+  }
+  // days in a row with the whole set done (today counts once it's finished)
+  let streak = 0;
+  for (let d = new Date(); ; d.setDate(d.getDate() - 1)) {
+    const k = dayKeyMs(d.getTime()), e = log[k];
+    if (e && e.n && e.done >= e.n) streak++;
+    else if (k !== day) break;
+    if (streak > 3650) break;
+  }
+  return {
+    ok: true, day, n, items, done, streak,
+    current: state.current.map(k => ({ key: k, label: UNIT_BY_KEY[k].label })),
+    units: state.units.map(u => ({ key: u.key, label: u.label, topic: u.topic, band: u.band, after: u.after,
+                                   n: u.n, top: u.top, done: u.done, open: u.open, last: u.last })),
+    topics: ICPC_TOPICS,
+  };
 }
 
 async function getCfState() {

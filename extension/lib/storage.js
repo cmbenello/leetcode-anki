@@ -38,6 +38,8 @@ const DEFAULT_SETTINGS = {
   openOn: 'leetcode',
   // Codeforces handle: your submissions feed the model and the ICPC curriculum
   cfHandle: '',
+  // how many problems in the daily set (2–8)
+  dailyCount: 4,
 
   // Daily reminder
   dailyReminderEnabled: false,

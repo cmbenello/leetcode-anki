@@ -396,6 +396,24 @@ button.ghost.danger:hover { color: var(--danger); border-color: var(--danger); }
 .tag::before { content: "·"; margin-right: 4px; color: var(--ink-faint); }
 
 .row-meta .h-grade { font-weight: 500; letter-spacing: 0.02em; }
+/* Today */
+.today-card .card-head { justify-content: flex-start; gap: 10px; }
+.today-count { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; color: var(--ink-faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+.today-count button { all: unset; cursor: pointer; width: 18px; text-align: center; border-radius: 4px; color: var(--ink-faint); }
+.today-count button:hover { color: var(--heading); background: rgba(255,255,255,0.06); }
+.today-row .row-top { justify-content: flex-start; }
+.today-mark { width: 14px; color: var(--ink-faint); flex-shrink: 0; }
+.today-row.done .today-mark { color: var(--easy); }
+.today-row.done .row-title a { color: var(--ink-faint); text-decoration: line-through; text-decoration-color: rgba(255,255,255,0.2); }
+.today-slot { width: 52px; flex-shrink: 0; font-size: 11px; color: var(--ink-faint); letter-spacing: 0.02em; }
+.today-slot.stretch { color: var(--medium); }
+.today-slot.review { color: var(--accent); }
+.today-swap { all: unset; cursor: pointer; color: var(--ink-faint); opacity: 0; font-size: 12px; padding: 0 2px; }
+.today-row:hover .today-swap { opacity: 1; }
+.today-swap:hover { color: var(--heading); }
+.today-row .row-meta { padding-left: 86px; }
+.today-site { color: var(--ink-dim); }
+.today-why { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Due now, by area */
 .fam-name { all: unset; cursor: pointer; color: var(--ink); }
 .fam-name:hover { color: var(--heading); }

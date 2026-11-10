@@ -1,4 +1,4 @@
-import { getCards, getSettings } from '../lib/storage.js';
+import { getCards, getSettings, setSettings } from '../lib/storage.js';
 import { dayKey, dayKeyMs, computeStreak } from '../lib/dates.js';
 import { mountGrowth } from './growth.js';
 
@@ -344,7 +344,107 @@ function renderList(sel, items, emptyMsg) {
 async function load() {
   safely('Goal view', loadGoals);      // independent of everything below
   safely('Dashboard', loadDashboard);
+  safely('Today', () => loadToday());
 }
+
+// ---------------------------------------------------------------- today ----
+// The daily set (lib/curriculum.js): your current ICPC units, a stretch, and
+// a review that clears a Due-now area. Made once a day; ✓ when solved.
+const SLOT_WORD = { learn: 'learn', stretch: 'stretch', review: 'review' };
+async function loadToday(swap = null) {
+  const r = await send('getToday', swap ? { swap } : {});
+  if (!r?.ok) {
+    $('#today-list').innerHTML = '';
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = `Couldn’t pick today’s problems: ${r?.error || 'no response from the extension'}.`;
+    $('#today-list').appendChild(li);
+    return;
+  }
+  $('#today-n').textContent = r.n;
+  $('#today-sub').textContent = `${r.done} of ${r.items.length} done${r.streak ? ` · ${r.streak}-day streak` : ''}`;
+  const ul = $('#today-list');
+  ul.innerHTML = '';
+  if (!r.items.length) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = 'Nothing to pick from yet: the problem lists are still loading.';
+    ul.appendChild(li);
+  }
+  for (const it of r.items) ul.appendChild(todayRow(it));
+  const doneUnits = r.units.filter(u => u.done).length;
+  const cur = r.current.map(c => {
+    const u = r.units.find(x => x.key === c.key);
+    return `${c.label} (${Math.min(u.n, 5)}/5)`;
+  });
+  $('#today-foot').textContent = `${cur.length ? `Now: ${cur.join(', ')}. ` : ''}${doneUnits} of ${r.units.length} ICPC units done.`;
+}
+
+function todayRow(it) {
+  const li = document.createElement('li');
+  li.className = `row today-row${it.done ? ' done' : ''}`;
+  const top = document.createElement('div');
+  top.className = 'row-top';
+  const mark = document.createElement('span');
+  mark.className = 'today-mark';
+  mark.textContent = it.done ? '✓' : '○';
+  const slot = document.createElement('span');
+  slot.className = `today-slot ${it.slot}`;
+  slot.textContent = SLOT_WORD[it.slot] || it.slot;
+  const title = document.createElement('div');
+  title.className = 'row-title';
+  const a = document.createElement('a');
+  a.href = it.site === 'leetcode' ? problemHref(it.url, null) : it.url;
+  a.textContent = it.title;
+  title.appendChild(a);
+  const p = document.createElement('span');
+  p.className = 'fam-p';
+  p.title = 'Predicted chance you solve it without help';
+  p.textContent = it.p != null ? `${Math.round(it.p * 100)}%` : '';
+  const swap = document.createElement('button');
+  swap.type = 'button';
+  swap.className = 'today-swap';
+  swap.title = 'Swap for another';
+  swap.setAttribute('aria-label', 'Swap for another problem');
+  swap.textContent = '↻';
+  swap.addEventListener('click', () => loadToday(it.slug));
+  top.append(mark, slot, title, p, swap);
+
+  const meta = document.createElement('div');
+  meta.className = 'row-meta';
+  const site = document.createElement('span');
+  site.className = 'today-site';
+  site.textContent = it.site === 'codeforces' ? 'Codeforces' : 'LeetCode';
+  meta.appendChild(site);
+  if (it.site === 'codeforces') {
+    const rt = document.createElement('span');
+    rt.textContent = it.rating;
+    meta.appendChild(rt);
+  } else if (it.difficulty) {
+    const d = document.createElement('span');
+    d.className = `diff ${it.difficulty}`;
+    d.textContent = it.difficulty;
+    meta.appendChild(d);
+  }
+  const why = document.createElement('span');
+  why.className = 'today-why';
+  why.textContent = it.slot === 'review'
+    ? (it.area ? `reviews ${it.covers ?? ''} in ${it.area}`.replace('  ', ' ') : `keeps ${it.unitLabel || 'an old unit'} fresh`)
+    : (it.unitLabel || '');
+  meta.appendChild(why);
+  li.append(top, meta);
+  return li;
+}
+
+async function setDailyCount(delta) {
+  const st = await getSettings();
+  const n = Math.max(2, Math.min(8, (Number(st.dailyCount) || 4) + delta));
+  if (n === (Number(st.dailyCount) || 4)) return;
+  await setSettings({ dailyCount: n });
+  loadToday();
+}
+$('#today-less').addEventListener('click', () => setDailyCount(-1));
+$('#today-more').addEventListener('click', () => setDailyCount(1));
 
 async function loadDashboard() {
   const r = await send('getDueList');
