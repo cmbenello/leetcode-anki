@@ -228,6 +228,97 @@ function makeRow(card) {
   return li;
 }
 
+// Due now, by area: the old problems due in each topic/subtopic, and one
+// fresh sister to try instead. Solving the sister cleanly reviews them all
+// (up to its difficulty), so the list shrinks by an area at a time.
+function renderFamilies(families, quantDue) {
+  const ul = $('#due-list');
+  ul.innerHTML = '';
+  for (const f of families) {
+    if (f.more) {
+      const li = document.createElement('li');
+      li.className = 'empty';
+      li.textContent = `${f.more} more area${f.more === 1 ? '' : 's'}`;
+      ul.appendChild(li);
+      continue;
+    }
+    ul.appendChild(familyRow(f));
+  }
+  for (const c of quantDue.slice(0, 5)) ul.appendChild(makeRow(c));
+}
+
+function familyRow(f) {
+  const li = document.createElement('li');
+  li.className = 'row fam-row';
+  const top = document.createElement('div');
+  top.className = 'row-top';
+  const title = document.createElement('div');
+  title.className = 'row-title';
+  const name = document.createElement('button');
+  name.type = 'button';
+  name.className = 'fam-name';
+  name.textContent = f.label;
+  name.setAttribute('aria-expanded', 'false');
+  title.appendChild(name);
+  const when = document.createElement('span');
+  when.className = 'row-when';
+  when.textContent = `${f.cards.length} due`;
+  if (f.sister && f.sister.covers != null && f.sister.covers < f.cards.length) when.title = `the suggestion covers ${f.sister.covers} (the harder ones need a harder sister)`;
+  top.append(title, when);
+
+  const meta = document.createElement('div');
+  meta.className = 'row-meta';
+  if (f.sister) {
+    const s = f.sister;
+    const lead = document.createElement('span');
+    lead.className = 'fam-try';
+    lead.textContent = 'try';
+    const a = document.createElement('a');
+    a.className = 'fam-sister';
+    a.href = problemHref(s.url, null);
+    a.textContent = s.title;
+    const n = s.covers ?? f.cards.length;
+    a.title = `A fresh problem of the same kind. Solve it cleanly and it reviews ${n === f.cards.length ? (n === 1 ? 'the one' : `all ${n}`) : `${n} of the ${f.cards.length}`} here.`;
+    const d = document.createElement('span');
+    d.className = `diff ${s.difficulty}`;
+    d.textContent = s.difficulty;
+    const p = document.createElement('span');
+    p.className = 'fam-p';
+    p.title = 'Predicted chance you solve it without help';
+    p.textContent = `${Math.round(s.p * 100)}%`;
+    meta.append(lead, a, d, p);
+  } else {
+    const none = document.createElement('span');
+    none.textContent = 'no unseen problem of this kind left: review one of these';
+    meta.appendChild(none);
+  }
+
+  const list = document.createElement('ul');
+  list.className = 'fam-cards';
+  list.hidden = true;
+  for (const c of f.cards) {
+    const row = document.createElement('li');
+    const a = document.createElement('a');
+    a.href = c.lastUrl || `https://leetcode.com/problems/${c.slug}/`;
+    a.textContent = c.title || c.slug;
+    a.addEventListener('click', async (e) => { e.preventDefault(); await send('startSessionAt', { slug: c.slug }); });
+    row.appendChild(a);
+    if (c.difficulty) {
+      const d = document.createElement('span');
+      d.className = `diff ${c.difficulty}`;
+      d.textContent = c.difficulty;
+      row.appendChild(d);
+    }
+    list.appendChild(row);
+  }
+  name.addEventListener('click', () => {
+    list.hidden = !list.hidden;
+    name.setAttribute('aria-expanded', String(!list.hidden));
+  });
+  li.append(top, meta, list);
+  return li;
+}
+
 function fmtDue(ms) {
   const min = Math.round((ms - Date.now()) / 60000);
   if (min <= 0) return 'now';
@@ -315,10 +406,13 @@ async function loadDashboard() {
   await safely('Daily activity', () => renderHeatmap(activity));
 
   const allDue = [...r.due, ...quantDue].sort((a, b) => (a.due ?? 0) - (b.due ?? 0));
+  const fams = (r.families || []).filter(f => !f.more);
+  const areas = fams.length + ((r.families || []).find(f => f.more)?.more || 0);
   $('#due-summary').textContent = allDue.length
-    ? `${allDue.length} problem${allDue.length === 1 ? '' : 's'} ready`
+    ? `${allDue.length} problem${allDue.length === 1 ? '' : 's'}${fams.length ? ` in ${areas} area${areas === 1 ? '' : 's'}` : ' ready'}`
     : '';
-  renderList('#due-list', allDue.slice(0, 15), 'Nothing due — pick a new problem.');
+  if (fams.length) renderFamilies(r.families, quantDue);
+  else renderList('#due-list', allDue.slice(0, 15), 'Nothing due — pick a new problem.');
   const quantUpcoming = quantRows.filter(c => (c.due ?? 0) > Date.now());
   const allUpcoming = [...(r.upcoming || []), ...quantUpcoming].sort((a, b) => (a.due ?? 0) - (b.due ?? 0));
   renderList('#upcoming-list', allUpcoming.slice(0, 10), '—');

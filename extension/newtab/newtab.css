@@ -396,6 +396,19 @@ button.ghost.danger:hover { color: var(--danger); border-color: var(--danger); }
 .tag::before { content: "·"; margin-right: 4px; color: var(--ink-faint); }
 
 .row-meta .h-grade { font-weight: 500; letter-spacing: 0.02em; }
+/* Due now, by area */
+.fam-name { all: unset; cursor: pointer; color: var(--ink); }
+.fam-name:hover { color: var(--heading); }
+.fam-name::after { content: ' ▸'; color: var(--ink-faint); font-size: 10px; }
+.fam-name[aria-expanded="true"]::after { content: ' ▾'; }
+.fam-try { color: var(--ink-faint); }
+.fam-sister { color: var(--ink-dim); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60%; }
+.fam-sister:hover { color: var(--heading); }
+.fam-p { margin-left: auto; font-variant-numeric: tabular-nums; }
+.fam-cards { list-style: none; margin: 6px 0 2px; padding: 0 0 0 12px; border-left: 1px solid var(--edge); }
+.fam-cards li { display: flex; align-items: center; gap: 8px; font-size: 12px; padding: 2px 0; }
+.fam-cards a { color: var(--ink-dim); text-decoration: none; }
+.fam-cards a:hover { color: var(--heading); }
 .row-meta .h-grade.again { color: var(--danger); }
 .row-meta .h-grade.hard  { color: var(--medium); }
 .row-meta .h-grade.good  { color: var(--easy); }

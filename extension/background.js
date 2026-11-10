@@ -17,9 +17,10 @@ import { dayKeyMs, todayKey, lastNDayKeys } from './lib/dates.js';
 import { fetchQuestionMeta, fetchCatalog } from './lib/leetcode-api.js';
 import { sanitizeCards } from './lib/cards.js';
 import { validatePhases, normalizePhases, phasesFor, phaseSummary } from './lib/phases.js';
-import { primaryTopic, topicTags } from './lib/topics.js';
-import { subtopicOf, subtopicTags } from './lib/subtopics.js';
+import { primaryTopic, topicTags, TOPICS } from './lib/topics.js';
+import { subtopicOf, subtopicTags, subtopicLabel } from './lib/subtopics.js';
 import { topicStrength } from './lib/strength.js';
+import { solvesFrom, settleCoverage, dueFamilies, RANK } from './lib/sisters.js';
 
 const LANG_EXT = {
   python: 'py', python3: 'py',
@@ -389,6 +390,7 @@ async function handleGrade({ slug, title, quality, durationMs, readingMs, coding
   await upsertCard(card);
   await bumpStats({ isLapse: quality < 3 });
   await ensureMeta(slug).catch(() => {});
+  settleSisters().catch((e) => console.warn('[lcanki] sisters', e));   // this solve may review its sisters
 
   // ONE commit per grade, carrying the grade you just gave. Previously sync
   // fired only on the Accepted verdict — which lands BEFORE you grade — so the
@@ -449,6 +451,7 @@ async function dismissRating(slug) {
   await upsertCard(c);
   delete pend[slug];
   await setPending(pend);
+  settleSisters().catch(() => {});      // an unrated solve still reviews its sisters
   return { ok: true, stored: true };
 }
 
@@ -2010,8 +2013,121 @@ async function renderReadme() {
   return lines.join('\n') + '\n';
 }
 
+// ---------- sister problems ----------
+// A clean solve counts as reviewing the older problems it covers (same
+// topic/subtopic or LeetCode "Similar Questions", at least as hard): see
+// lib/sisters.js. Settled after every grade and before the due list is read.
+async function familyInfo() {
+  const [metaAll, nc] = [await richMeta(), await neetcodeIndex()];
+  const memo = new Map();
+  const infoOf = (slug) => {
+    if (memo.has(slug)) return memo.get(slug);
+    const m = metaAll[slug];
+    let v = null;
+    if (m && RANK[m.difficulty] != null) {
+      const tags = tagSlugs(m);
+      const topic = primaryTopic(tags, nc.bySlug[slug]?.p);
+      const sub = subtopicOf(topic, tags);
+      v = { family: `${topic}/${sub}`, topic, sub, rank: RANK[m.difficulty], similar: m.similar || [] };
+    }
+    memo.set(slug, v);
+    return v;
+  };
+  return { infoOf, metaAll, nc };
+}
+
+let settling = null;
+function settleSisters() {
+  return settling ||= (async () => {
+    try {
+      const settings = await getSettings();
+      const cards = await getCards();
+      const { infoOf, metaAll } = await familyInfo();
+      const solves = solvesFrom(cardsToAttempts(cards, metaAll), infoOf);
+      if (!solves.length) return 0;
+      const eligible = Object.values(cards).filter(c => inReview(c) && isSolved(c));
+      const changed = settleCoverage(eligible, solves, infoOf, (c, q, t) => applyGrade(c, q, settings, t), Date.now());
+      if (!changed.length) return 0;
+      // re-read and touch only the schedule, so a grade that landed meanwhile isn't lost
+      const fresh = await getCards();
+      for (const c of changed) {
+        const f = fresh[c.slug];
+        if (!f || (f.history?.length ?? 0) !== (c.history?.length ?? 0)) continue;
+        fresh[c.slug] = { ...f, intervalMin: c.intervalMin, ease: c.ease, reps: c.reps, lapses: c.lapses, due: c.due, coverage: c.coverage };
+      }
+      await setCards(fresh);
+      return changed.length;
+    } finally {
+      settling = null;
+    }
+  })();
+}
+
+const topicLabelOf = (key) => TOPICS.find(t => t.key === key)?.label || key;
+const RANK_NAME = ['Easy', 'Medium', 'Hard'];
+const SISTER_P = 0.6;                    // aim for a sister you'd solve about 60% of the time
+const SISTER_FAMILIES = 12;
+
+// Due problems grouped by family, each with one fresh sister to try: solving
+// it cleanly reviews the whole family at its difficulty.
+async function sisterFamilies(due, cards) {
+  if (!due.length) return [];
+  const { infoOf } = await familyInfo();
+  const fams = dueFamilies(due, infoOf);
+  const { st, cat } = await learnerState();
+  const tried = new Set([...Object.keys(cards), ...Object.keys(await getPending())]);
+  const pools = new Map();                     // family -> unseen free catalog rows
+  for (const r of cat.rows) {
+    if (r.paid || tried.has(r.slug)) continue;
+    const info = infoOf(r.slug);
+    if (!info) continue;
+    let arr = pools.get(info.family);
+    if (!arr) pools.set(info.family, arr = []);
+    arr.push(r);
+  }
+  const used = new Set(), now = Date.now();
+  const nc = await neetcodeIndex();
+  return fams.slice(0, SISTER_FAMILIES).map(f => {
+    const [topic, sub] = f.family.split('/');
+    const pool = pools.get(f.family) || [];
+    const similar = new Set(f.similar);
+    const ranks = f.cards.map(c => infoOf(c.slug)?.rank ?? 0);
+    // Score each unseen problem of this kind by how much of the area it
+    // would review (a Medium covers the Easies and Mediums, not the Hard)
+    // and how close you are to solving it (~60%), so a 30% Hard doesn't beat
+    // a 60% Medium that clears four of five. Curated picks get a nudge:
+    // LeetCode's Similar Questions of the due ones, then NeetCode's lists;
+    // brand-new contest problems (id 3000+) a small knock.
+    let best = null;
+    for (const r of pool) {
+      if (used.has(r.slug)) continue;
+      const rank = RANK[r.difficulty];
+      const share = ranks.filter(x => x <= rank).length / ranks.length;
+      if (!share) continue;
+      let p = 0.5;
+      try { p = predict(st, r, now).p; } catch (e) {}
+      const score = share - 1.5 * Math.abs(p - SISTER_P)
+        + (similar.has(r.slug) ? 0.2 : 0) + (nc.bySlug[r.slug] ? 0.12 : 0) - (Number(r.id) >= 3000 ? 0.05 : 0);
+      if (!best || score > best.score) best = { r, p, score, covers: Math.round(share * ranks.length) };
+    }
+    if (best) used.add(best.r.slug);
+    return {
+      family: f.family, topic, sub,
+      label: `${topicLabelOf(topic)} · ${subtopicLabel(topic, sub)}`,
+      rank: RANK_NAME[f.rank],
+      cards: f.cards.map(c => ({ slug: c.slug, title: c.title, difficulty: c.meta?.difficulty ?? null, due: c.due, lastUrl: c.lastUrl || null, site: c.site || 'leetcode' })),
+      sister: best && {
+        slug: best.r.slug, title: best.r.title || best.r.slug, difficulty: best.r.difficulty,
+        p: Math.round(best.p * 100) / 100, similar: similar.has(best.r.slug), covers: best.covers,
+        url: `https://leetcode.com/problems/${best.r.slug}/`,
+      },
+    };
+  }).concat(fams.length > SISTER_FAMILIES ? [{ more: fams.length - SISTER_FAMILIES }] : []);
+}
+
 // ---------- popup data ----------
 async function getDueList() {
+  await settleSisters().catch((e) => console.warn('[lcanki] sisters', e));
   const cards = await getCards();
   const meta = await getAllMeta();
   const session = await getSession();
@@ -2030,9 +2146,12 @@ async function getDueList() {
   }
   due.sort((a, b) => (a.due ?? 0) - (b.due ?? 0));
   upcoming.sort((a, b) => (a.due ?? 0) - (b.due ?? 0));
+  let families = null;
+  try { families = await sisterFamilies(due, cards); } catch (e) { console.warn('[lcanki] due families', e); }
   return {
     ok: true,
     due,
+    families,
     upcoming: upcoming.slice(0, 30),
     stats: await getStats(),
     total: Object.keys(cards).length,
