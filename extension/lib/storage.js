@@ -36,6 +36,8 @@ const DEFAULT_SETTINGS = {
   theme: 'glass',
   // Where clicking a problem on the dashboard takes you: 'leetcode' | 'neetcode'
   openOn: 'leetcode',
+  // Codeforces handle: your submissions feed the model and the ICPC curriculum
+  cfHandle: '',
 
   // Daily reminder
   dailyReminderEnabled: false,

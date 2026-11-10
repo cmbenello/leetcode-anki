@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "LeetCode Anki",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Spaced repetition for LeetCode + NeetCode with auto-commits to a GitHub progress repo.",
   "permissions": [
     "storage",
@@ -15,6 +15,7 @@
     "https://*.leetcode.com/*",
     "https://neetcode.io/*",
     "https://*.neetcode.io/*",
+    "https://codeforces.com/*",
     "http://localhost/*",
     "http://127.0.0.1/*",
     "https://cmbenello.github.io/quant/*",

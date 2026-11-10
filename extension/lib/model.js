@@ -63,6 +63,9 @@ const DIFF_OFFSET = { Easy: -150, Medium: 0, Hard: 200 };
  * Easy ~75%, Medium ~45-50%, Hard ~15-20% — then your attempts take over.
  */
 export function priorBeta(item) {
+  // Codeforces: the rating is the difficulty on this scale (a user rated R
+  // solves it about half the time), Drill's prior for its Codeforces bank.
+  if (item?.rating) return item.rating;
   const a = Math.min(0.9, Math.max(0.1, (item?.acRate ?? 50) / 100));
   return THETA0 + 240 * Math.log10((1 - a) / a) + (DIFF_OFFSET[item?.difficulty] ?? 0);
 }

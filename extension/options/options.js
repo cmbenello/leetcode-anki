@@ -222,6 +222,31 @@ refreshImport();
     : 'Not synced yet. Open neetcode.io and visit a practice list.';
 })();
 
+// ---------- Codeforces ----------
+async function refreshCf() {
+  const r = await send('getCfState');
+  if (!r?.ok) return;
+  $('#cf-status').textContent = !r.handle
+    ? 'No handle set.'
+    : r.error
+      ? `Couldn’t sync ${r.handle}: ${r.error}`
+      : r.at
+        ? `Synced ${new Date(r.at).toLocaleString()}: ${r.submissions} submission${r.submissions === 1 ? '' : 's'}, ${r.solved} problem${r.solved === 1 ? '' : 's'} solved.`
+        : 'Not synced yet.';
+}
+(async () => {
+  const st = await getSettings();
+  $('#cf-handle').value = st.cfHandle || '';
+  $('#cf-sync').addEventListener('click', async () => {
+    const handle = $('#cf-handle').value.trim();
+    await setSettings({ cfHandle: handle });
+    $('#cf-status').textContent = handle ? 'Syncing…' : 'No handle set.';
+    if (handle) await send('cfSync');
+    refreshCf();
+  });
+  refreshCf();
+})();
+
 // ---------- prep phases ----------
 function phaseRow(p = {}) {
   const row = document.createElement('div');

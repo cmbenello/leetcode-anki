@@ -21,6 +21,7 @@ import { primaryTopic, topicTags, TOPICS } from './lib/topics.js';
 import { subtopicOf, subtopicTags, subtopicLabel } from './lib/subtopics.js';
 import { topicStrength } from './lib/strength.js';
 import { solvesFrom, settleCoverage, dueFamilies, RANK } from './lib/sisters.js';
+import { parseSnapshot, compactSubs, mergeSubs, cfAttempts, cfSolved, fetchCfCatalog, fetchCfStatus, drillCfId, isCf } from './lib/codeforces.js';
 
 const LANG_EXT = {
   python: 'py', python3: 'py',
@@ -98,6 +99,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         case 'flushSyncQueue': {
           sendResponse(await flushSyncQueue());
+          break;
+        }
+        case 'cfSync': {
+          sendResponse(await cfSync({ force: true }));
+          break;
+        }
+        case 'getCfState': {
+          sendResponse(await getCfState());
           break;
         }
         case 'getDueList': {
@@ -1015,10 +1024,84 @@ async function learnerState({ keep = null } = {}) {
       acRate: m.acRate ?? cat.bySlug[slug]?.acRate ?? null, tags: tagSlugs(m), similar: m.similar || [],
     };
   }
-  const items = { ...cat.bySlug, ...known };
-  const all = cardsToAttempts(cards, metaAll);
+  const cf = await cfIndex();
+  const items = { ...cf.bySlug, ...cat.bySlug, ...known };
+  // Codeforces practice is evidence too: its ratings are the items' prior
+  // difficulty and its tags map onto the same concepts (lib/codeforces.js).
+  const all = [...cardsToAttempts(cards, metaAll), ...cfAttempts((await getCfSubs()).subs, cf.bySlug)].sort((a, b) => a.ts - b.ts);
   const attempts = keep ? all.filter(keep) : all;
-  return { st: replay(attempts, items), attempts, known, cards, metaAll, cat };
+  return { st: replay(attempts, items), attempts, known, cards, metaAll, cat, cf };
+}
+
+// ---------- Codeforces ----------
+// The catalog ships as data/cf-catalog.json and is refreshed weekly; your
+// submissions come from user.status for the handle in Options. Both are
+// public API calls with no login.
+const CF_CATALOG_KEY = 'cfCatalog';
+const CF_SUBS_KEY = 'cfSubs';               // { handle, at, subs: [{ id, t, slug, v, c }], error }
+const CF_SYNC_MS = 10 * 60e3;
+let cfMemo = { at: -1, rows: [], bySlug: {} };
+async function cfIndex() {
+  let snap = (await chrome.storage.local.get(CF_CATALOG_KEY))[CF_CATALOG_KEY];
+  if (!snap) {
+    if (cfMemo.at === 0) return cfMemo;
+    try { snap = await (await fetch(chrome.runtime.getURL('data/cf-catalog.json'))).json(); snap.fetchedAt = 0; }
+    catch (e) { return cfMemo; }
+  }
+  if (snap.fetchedAt !== cfMemo.at) {
+    const rows = parseSnapshot(snap);
+    cfMemo = { at: snap.fetchedAt, rows, bySlug: Object.fromEntries(rows.map(r => [r.slug, r])) };
+  }
+  return cfMemo;
+}
+async function getCfSubs() { return (await chrome.storage.local.get(CF_SUBS_KEY))[CF_SUBS_KEY] || { handle: null, at: 0, subs: [] }; }
+
+let cfSyncing = null;
+function cfSync({ force = false } = {}) {
+  return cfSyncing ||= (async () => {
+    try {
+      const handle = String((await getSettings()).cfHandle || '').trim();
+      let st = await getCfSubs();
+      if (!handle) return { ok: true, handle: null, count: 0 };
+      if (st.handle?.toLowerCase() !== handle.toLowerCase()) st = { handle, at: 0, subs: [] };   // new handle: start over
+      if (!force && Date.now() - st.at < CF_SYNC_MS) return { ok: true, handle, count: st.subs.length, at: st.at };
+      try {
+        // first sync takes everything; after that the newest 200 are plenty between syncs
+        const fresh = compactSubs(await fetchCfStatus(handle, 1, st.subs.length ? 200 : 10000));
+        st = { handle, at: Date.now(), subs: mergeSubs(st.subs, fresh), error: null };
+      } catch (e) {
+        st = { ...st, handle, at: Date.now(), error: e?.message || String(e) };
+      }
+      await chrome.storage.local.set({ [CF_SUBS_KEY]: st });
+      ensureCfCatalog();
+      return { ok: !st.error, handle, count: st.subs.length, at: st.at, error: st.error || null };
+    } finally {
+      cfSyncing = null;
+    }
+  })();
+}
+
+let cfCatalogFetching = null;
+function ensureCfCatalog({ force = false } = {}) {
+  return cfCatalogFetching ||= (async () => {
+    try {
+      const cur = (await chrome.storage.local.get(CF_CATALOG_KEY))[CF_CATALOG_KEY];
+      if (!force && cur && Date.now() - cur.fetchedAt < CATALOG_MAX_AGE) return;
+      const snap = await fetchCfCatalog();
+      if (snap.rows.length > 5000) await chrome.storage.local.set({ [CF_CATALOG_KEY]: snap });
+    } catch (e) {
+      console.warn('[lcanki] Codeforces catalog refresh failed (keeping the current one):', e?.message || e);
+    } finally {
+      cfCatalogFetching = null;
+    }
+  })();
+}
+
+async function getCfState() {
+  const st = await getCfSubs();
+  const handle = String((await getSettings()).cfHandle || '').trim() || null;
+  return { ok: true, handle, synced: st.handle, at: st.at || null, error: st.error || null,
+           submissions: st.subs.length, solved: Object.keys(cfSolved(st.subs)).length };
 }
 
 // Every dated solve: Accepted submissions and graded attempts that counted.
@@ -1266,6 +1349,7 @@ async function refreshHomeCache() {
 
 /** Everything the new-tab graph needs, in one round trip: goals + the active goal's view. */
 async function getHome() {
+  cfSync().catch(() => {});                 // throttled; picks up new Codeforces submissions
   const goals = await getGoalsWithProgress();
   const view = await getGoalView(goals.activeId);
   return { ok: !!view?.ok, goals, view };
@@ -1294,7 +1378,8 @@ async function strengthView(nc) {
     const { attempts, cat, known } = await learnerState();
     const topicOf = (x) => primaryTopic(x.tags || [], nc.bySlug[x.slug]?.p);
     return topicStrength({
-      attempts, items: { ...cat.bySlug, ...known }, rows: cat.rows,
+      // the interview topics are LeetCode's; Codeforces gets its own (the ICPC curriculum)
+      attempts: attempts.filter(a => !isCf(a.slug)), items: { ...cat.bySlug, ...known }, rows: cat.rows,
       topicOf, subOf: (t, x) => subtopicOf(t, x.tags || []),
     });
   } catch (e) {
@@ -1487,8 +1572,15 @@ async function finishImport(st) {
 // LeetCode practice.
 async function drillAttemptsJsonl() {
   const [metaAll, cat] = [await richMeta(), await catalogIndex()];
-  const attempts = cardsToAttempts(await getCards(), metaAll);
-  return attempts.map(a => JSON.stringify({
+  const cf = await cfIndex();
+  const attempts = [...cardsToAttempts(await getCards(), metaAll), ...cfAttempts((await getCfSubs()).subs, cf.bySlug)]
+    .sort((a, b) => a.ts - b.ts);
+  return attempts.map(a => isCf(a.slug) ? JSON.stringify({
+    // Codeforces practice, in Drill's own Codeforces item ids (cf:<contest>/<index>)
+    user: 'leetcode', item: drillCfId(a.slug), ts: a.ts / 1000, correct: a.correct, p_pred: null,
+    n_pass: null, n_tests: null, verdict: a.verdict, seconds: a.seconds, code: '', phase: 'practice', kind: a.kind,
+    concepts: a.tags, factors: null, fails: a.fails ?? null, rating: cf.bySlug[a.slug]?.rating ?? null,
+  }) : JSON.stringify({
     user: 'leetcode', item: `lc:${a.slug}`, ts: a.ts / 1000, correct: a.correct,
     p_pred: a.pPred, n_pass: null, n_tests: null, verdict: a.verdict, seconds: a.seconds,
     code: '', phase: 'practice', kind: a.kind, concepts: a.tags, factors: a.factors,
@@ -2347,7 +2439,7 @@ const WARM_ALARM = 'lcanki-warm';
 chrome.alarms.onAlarm.addListener((a) => {
   if (a.name === REMINDER_ALARM) fireDailyReminder().catch(() => {});
   if (a.name === SWEEP_ALARM) sweepUngradedAccepts().catch(() => {});
-  if (a.name === CATALOG_ALARM) ensureCatalog();
+  if (a.name === CATALOG_ALARM) { ensureCatalog(); ensureCfCatalog(); cfSync().catch(() => {}); }
   // WARM_ALARM: nothing to do — waking up was the point
   // RETRY_ALARM was deliberately removed — sync now happens only on AC and
   // we never auto-flush. If a commit fails, retry manually via the popup.
@@ -2484,6 +2576,7 @@ function bootstrap() {
   chrome.alarms.create(CATALOG_ALARM, { periodInMinutes: 24 * 60 });
   chrome.alarms.create(WARM_ALARM, { periodInMinutes: 0.5 });
   ensureCatalog();
+  ensureCfCatalog();
 }
 chrome.runtime.onInstalled.addListener(bootstrap);
 
