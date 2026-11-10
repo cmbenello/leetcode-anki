@@ -47,13 +47,14 @@ The point is to (a) stop re-solving the same easy problems and (b) actually have
 ### Phase 3 — Multi-site (later)
 - [ ] Adapter pattern: `extension/sites/<host>.js` exports `{ matches, getSlug, getCode, getLanguage, getTitle }`
 - [ ] NeetCode (mostly redirects to LC, but its own problem viewer too)
-- [ ] HackerRank, Codeforces
+- [ ] HackerRank
+- [x] Codeforces, via its public API rather than a page adapter (`lib/codeforces.js`)
 
 ### Phase 4 — Categorization + better SR (later)
 - [x] Auto-fetch difficulty + topic tags via LeetCode GraphQL
 - [x] Show difficulty/tags in popup
 - [ ] Filter popup by tag, see "due today: arrays + dp"
-- [ ] Concept-level SR: tag a `xor-invariant` mistake, resurface that *concept* via different problem
+- [x] Concept-level SR: resurface a *kind* of problem via a different one (sister problems, `lib/sisters.js`: a clean solve reviews the older problems it covers)
 - [ ] FSRS algorithm option (more accurate than SM-2)
 
 ### Phase 5 — Mistake / error analytics

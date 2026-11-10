@@ -1,7 +1,7 @@
 // Run with:  node tests/curriculum.test.js
 // The ICPC curriculum: units that open as the ones they build on are done, and the daily set.
 import assert from 'node:assert/strict';
-import { UNITS, UNIT_BY_KEY, inUnit, curriculumState, pickDaily, lcRating, NEED } from '../extension/lib/curriculum.js';
+import { UNITS, UNIT_BY_KEY, ICPC_TOPICS, inUnit, curriculumState, pickDaily, lcRating, icpcTopicOf, unitOf, NEED } from '../extension/lib/curriculum.js';
 
 const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
@@ -62,6 +62,15 @@ test('daily set: learn, a stretch and a review, aimed at their chances; n sets t
   assert.equal(new Set(set.map(x => x.slug)).size, 4, 'no repeats');
   assert.deepEqual(pickDaily({ state, pool, pOf, review, n: 2, rng: () => 0 }).map(x => x.slot), ['learn', 'learn']);
   assert.equal(pickDaily({ state, pool, pOf, review, n: 7, rng: () => 0 }).length, 7);
+});
+
+test('dots go in an arc by their tags; every unit topic is an arc', () => {
+  const topics = new Set(ICPC_TOPICS.map(t => t.key));
+  for (const u of UNITS) assert.ok(topics.has(u.topic), u.key);
+  assert.equal(icpcTopicOf(lc('a', 'Medium', 50, ['array', 'binary-tree', 'depth-first-search'])), 'trees');
+  assert.equal(icpcTopicOf(lc('b', 'Easy', 70, ['array', 'string'])), 'basics', 'plain strings are implementation');
+  assert.equal(icpcTopicOf(cf('c', 1500, ['dp', 'greedy'])), 'dp');
+  assert.equal(unitOf(cf('d', 1950, ['dp']))?.key, 'dp2', 'the band centred nearest');
 });
 
 let failed = 0;

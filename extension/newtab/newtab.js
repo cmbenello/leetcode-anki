@@ -15,6 +15,11 @@ const growth = mountGrowth(document.getElementById('growth'), {
     const r = await send('getRecommendations', { id: goalState.activeId, topic, sub, k: 5 });
     return r?.ok ? r.recs.map(x => ({ ...x, href: problemHref(x.url, x.ncUrl) })) : [];
   },
+  // a unit of the ICPC curriculum was clicked: problems to try in it
+  onUnit: async (unit) => {
+    const r = await send('getUnitPicks', { unit, k: 5 });
+    return r?.ok ? r.recs.map(x => ({ ...x, href: x.site === 'leetcode' ? problemHref(x.url, null) : x.url })) : [];
+  },
   onOpenSuggestion: (rec) => { location.href = problemHref(rec.url, rec.ncUrl); },
 });
 
@@ -538,12 +543,36 @@ let shownKey = null;
 function writeHomeCache(home) {
   try { localStorage.setItem(HOME_CACHE, JSON.stringify(home)); } catch (e) { /* full or blocked: just slower next time */ }
 }
+// The ICPC pill swaps the graph for the curriculum's ring (its own view and
+// cache); which one you were on is remembered per browser.
+let icpcMode = false;
+try { icpcMode = localStorage.getItem('lcanki.mode') === 'icpc'; } catch (e) { /* storage blocked */ }
+const ICPC_CACHE = 'lcanki.icpc';
+function setIcpcMode(on) {
+  icpcMode = on;
+  try { if (on) localStorage.setItem('lcanki.mode', 'icpc'); else localStorage.removeItem('lcanki.mode'); } catch (e) { /* fine */ }
+}
 function paintHome(c) {
   goalState = c.goals;
   renderPills();
+  if (icpcMode) {
+    try {
+      const v = JSON.parse(localStorage.getItem(ICPC_CACHE) || 'null');
+      if (v?.ok) { v.now = Date.now(); growth.update(v); shownKey = viewKey(v); }
+    } catch (e) { /* drawn when the worker answers */ }
+    return;
+  }
   c.view.now = Date.now();                  // "recent" / "today" relative to now
   growth.update(c.view);
   shownKey = viewKey(c.view);
+}
+async function loadIcpc(my = goalsSeq) {
+  const v = await send('getIcpcView');
+  if (my !== goalsSeq || !icpcMode) return;
+  if (!v?.ok) { showBanner(`Couldn’t load the ICPC view: ${v?.error || 'no answer'}`); return; }
+  const key = viewKey(v);
+  if (key !== shownKey) { growth.update(v); shownKey = key; }
+  try { localStorage.setItem(ICPC_CACHE, JSON.stringify(v)); } catch (e) { /* fine */ }
 }
 // 1. This page's last copy, synchronously, so the graph is in the very first
 //    frame. Nothing here waits: every millisecond before the first frame is
@@ -556,6 +585,7 @@ document.documentElement.classList.add('lcanki-ready');
 // 2. The background's copy, kept current on every change: replaces it only
 //    if something changed since this page last ran (e.g. a solve).
 window.__lcankiHome?.then((c) => {
+  if (icpcMode) return;                     // the ICPC ring comes from loadIcpc
   if (!c?.goals?.ok || !c?.view?.ok || viewKey(c.view) === shownKey) return;
   paintHome(c);
   writeHomeCache({ goals: c.goals, view: c.view });
@@ -578,6 +608,11 @@ async function loadGoals() {
   if (home?.goals?.ok) { goalState = home.goals; renderPills(); }
   else showBanner(`Couldn’t load goals: ${home?.goals?.error || home?.error}`);
   loadNext(my);
+  if (icpcMode) {
+    if (home?.view?.ok) writeHomeCache({ goals: home.goals, view: home.view });
+    await loadIcpc(my);
+    return;
+  }
   if (home?.view?.ok) {
     const key = viewKey(home.view);
     if (key !== shownKey) { growth.update(home.view); shownKey = key; }
@@ -592,22 +627,46 @@ async function loadGoals() {
 function renderPills() {
   const wrap = $('#goal-pills');
   wrap.textContent = '';
+  const simple = (label, on, title, onClick) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'pill' + (on ? ' on' : '');
+    b.textContent = label;
+    b.title = title;
+    b.addEventListener('click', onClick);
+    wrap.appendChild(b);
+  };
+  simple('All practice', !icpcMode && !goalState.activeId, 'Everything you’ve solved', async () => {
+    const was = icpcMode;
+    setIcpcMode(false);
+    if (goalState.activeId) await send('setActiveGoal', { id: null });
+    else if (!was) return;
+    loadGoals();
+  });
   for (const g of goalState.goals) {
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'pill' + (g.id === goalState.activeId ? ' on' : '');
+    const active = !icpcMode && g.id === goalState.activeId;
+    b.className = 'pill' + (active ? ' on' : '');
     const name = document.createElement('span'); name.textContent = g.name;
     const cnt = document.createElement('span'); cnt.className = 'pill-count';
     cnt.textContent = `${g.progress.done}/${g.progress.target}`;
     b.append(name, cnt);
-    b.title = g.id === goalState.activeId ? 'Click to edit' : 'Show this goal';
+    b.title = active ? 'Click to edit' : 'Show this goal';
     b.addEventListener('click', async () => {
-      if (g.id === goalState.activeId) { openForm(g); return; }
+      if (active) { openForm(g); return; }
+      setIcpcMode(false);
       await send('setActiveGoal', { id: g.id });
       loadGoals();
     });
     wrap.appendChild(b);
   }
+  simple('ICPC', icpcMode, 'The ICPC curriculum: what you’ve done, what’s next', () => {
+    if (icpcMode) return;
+    setIcpcMode(true);
+    renderPills();
+    loadIcpc(++goalsSeq);
+  });
   // No "+ set a goal" pill: the graph shows all your practice. Goals made
   // earlier still show here and can be edited or deleted from their pill.
 }

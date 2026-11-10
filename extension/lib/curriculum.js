@@ -28,19 +28,44 @@ export const LEARN_P = 0.65;
 export const STRETCH_P = 0.4;
 export const REVIEW_P = 0.7;
 
-// Sectors of the ICPC ring. Hues sit apart from each other like the interview ring's.
+// Sectors of the ICPC ring, in an order that keeps units and the units they
+// build on in neighbouring arcs (prefix sums → strings, number theory →
+// geometry, DP → games / tree DP, BFS → trees), so the tree's links stay short.
 export const ICPC_TOPICS = [
   { key: 'basics',   label: 'implementation', hue: 210 },
   { key: 'greedy',   label: 'greedy & constructive', hue: 30 },
   { key: 'search',   label: 'search & two pointers', hue: 145 },
+  { key: 'strings',  label: 'strings', hue: 300 },
+  { key: 'ds',       label: 'data structures', hue: 330 },
+  { key: 'geometry', label: 'geometry', hue: 50 },
   { key: 'math',     label: 'math', hue: 265 },
   { key: 'dp',       label: 'dynamic programming', hue: 165 },
-  { key: 'graphs',   label: 'graphs', hue: 200 },
   { key: 'trees',    label: 'trees', hue: 120 },
-  { key: 'ds',       label: 'data structures', hue: 330 },
-  { key: 'strings',  label: 'strings', hue: 300 },
-  { key: 'geometry', label: 'geometry', hue: 50 },
+  { key: 'graphs',   label: 'graphs', hue: 200 },
 ];
+
+// Which arc a solved problem's dot goes in, by its tags (either site), most
+// specific first; "implementation" is what's left. LeetCode's plain
+// "string" is implementation here: the strings arc is string algorithms.
+const TOPIC_TAGS = [
+  ['geometry', ['geometry']],
+  ['trees', ['trees', 'tree', 'binary-tree', 'binary-search-tree', 'lowest-common-ancestor', 'binary-lifting']],
+  ['graphs', ['graphs', 'dfs and similar', 'shortest paths', 'dsu', 'flows', 'graph matchings', '2-sat', 'graph', 'breadth-first-search',
+              'depth-first-search', 'union-find', 'shortest-path', 'topological-sort', 'minimum-spanning-tree', 'strongly-connected-component']],
+  ['strings', ['strings', 'hashing', 'string suffix structures', 'string-matching', 'rolling-hash', 'hash-function', 'suffix-array', 'trie']],
+  ['dp', ['dp', 'dynamic-programming', 'memoization']],
+  ['ds', ['data structures', 'segment-tree', 'binary-indexed-tree', 'heap-priority-queue', 'stack', 'monotonic-stack', 'queue',
+          'monotonic-queue', 'ordered-set', 'design', 'linked-list', 'doubly-linked-list']],
+  ['math', ['math', 'number theory', 'combinatorics', 'probabilities', 'games', 'fft', 'matrices', 'chinese remainder theorem',
+            'divide and conquer', 'meet-in-the-middle', 'number-theory', 'probability-and-statistics', 'game-theory', 'divide-and-conquer']],
+  ['search', ['binary search', 'two pointers', 'ternary search', 'binary-search', 'two-pointers', 'sliding-window', 'prefix-sum']],
+  ['greedy', ['greedy', 'constructive algorithms', 'sortings', 'sorting']],
+];
+export function icpcTopicOf(p) {
+  const tags = new Set(p.site === 'codeforces' ? p.cfTags || [] : p.lcTags || []);
+  for (const [topic, list] of TOPIC_TAGS) if (list.some(t => tags.has(t))) return topic;
+  return 'basics';
+}
 
 const U = (key, label, topic, band, cf, lc, after = []) => ({ key, label, topic, band, cf, lc, after });
 
@@ -92,6 +117,20 @@ export function inUnit(unit, p) {
 }
 
 const mid = (u) => (u.band[0] + u.band[1]) / 2;
+
+/** The unit a problem fits best (its band centred nearest the rating), or null. */
+export function unitOf(p) {
+  let best = null, bd = Infinity;
+  for (const u of UNITS) {
+    if (!inUnit(u, p)) continue;
+    const d = Math.abs(mid(u) - p.rating);
+    if (d < bd) { bd = d; best = u; }
+  }
+  return best;
+}
+
+/** The ring's difficulty label for a rating (inner ring under 1200, outer from 1800). */
+export const ratingRing = (r) => (r == null ? 'Medium' : r < 1200 ? 'Easy' : r < 1800 ? 'Medium' : 'Hard');
 
 /**
  * Where you are in the curriculum.
