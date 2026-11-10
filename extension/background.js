@@ -21,7 +21,7 @@ import { primaryTopic, topicTags, TOPICS } from './lib/topics.js';
 import { subtopicOf, subtopicTags, subtopicLabel } from './lib/subtopics.js';
 import { topicStrength, cleanScore } from './lib/strength.js';
 import { curriculumState, pickDaily, lcRating, inUnit, UNIT_BY_KEY, ICPC_TOPICS, LEARN_P } from './lib/curriculum.js';
-import { coachInput, validatePlan, coachMessage, helperError, COACH_HOST, COACH_MIN_GAP_MS } from './lib/coach.js';
+import { coachInput, validatePlan, coachMessage, helperError, coachModelOf, COACH_HOST, COACH_MIN_GAP_MS } from './lib/coach.js';
 import { solvesFrom, settleCoverage, dueFamilies, RANK, COVER_MIN } from './lib/sisters.js';
 import { parseSnapshot, compactSubs, mergeSubs, cfAttempts, cfSolved, fetchCfCatalog, fetchCfStatus, drillCfId, isCf, cfUrl } from './lib/codeforces.js';
 
@@ -1258,8 +1258,20 @@ async function getToday({ swap = null } = {}) {
                                    n: u.n, top: u.top, need: u.need, done: u.done, open: u.open, last: u.last,
                                    drill: !!u.drill, why: u.why || null })),
     topics: ICPC_TOPICS,
-    coach: await coachSummary(coach),
+    coach: { ...(await coachSummary(coach)), links: coachLinks(ls, items) },
   };
+}
+
+// Problem names the coach may mention (today's set, your recent attempts) →
+// where to open them, so its note and weak spots link to the problems.
+function coachLinks(ls, items) {
+  const links = {};
+  for (const a of ls.attempts.slice(-60)) {
+    const p = curriculumItem(a.slug, ls.cat, ls.cf);
+    if (p?.title) links[p.title] = p.site === 'leetcode' ? normalizeProblemUrl(ls.cards[a.slug]?.lastUrl || p.url) : p.url;
+  }
+  for (const it of items) if (it.title && it.url) links[it.title] = it.url;
+  return links;
 }
 
 // ---------- the ICPC coach (Claude, through your claude CLI) ----------
@@ -1389,7 +1401,7 @@ async function runCoach(force) {
                              today: today?.day === todayKey() ? today.items : [], n, since: ls.since, now });
   coachCalling = true;
   try {
-    const r = await askHelper(coachMessage(input));
+    const r = await askHelper(coachMessage(input, coachModelOf(settings.coachModel)));
     if (!r.ok) {
       if (r.helper === false) await chrome.storage.local.set({ [HELPER_KEY]: { ok: false, error: r.error, at: Date.now() } });
       throw new Error(r.error || 'the coach couldn’t answer');

@@ -377,7 +377,7 @@ async function loadToday(swap = null) {
   for (const it of r.items) ul.appendChild(todayRow(it));
   lastTree = { units: r.units, current: r.current.map(c => c.key), since: r.since,
                coachNeed: Object.fromEntries((r.coach?.need || []).map(x => [x.unit, x.why])) };
-  renderCoach(r.coach);
+  renderCoach(r.coach, r.items);
   if (icpcMode) renderSkillTree(lastTree.units, lastTree.current);
 }
 
@@ -388,7 +388,27 @@ const fmtAgo = (t) => {
   const m = Math.round((Date.now() - t) / 60000);
   return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`;
 };
-function renderCoach(c) {
+// Text with the problem names it mentions turned into links (longest first,
+// so "Two Sum II" isn't cut short by "Two Sum").
+function linkify(el, text, links = {}) {
+  el.textContent = '';
+  const names = Object.keys(links).filter(n => n.length >= 4).sort((a, b) => b.length - a.length);
+  if (!names.length || !text) { el.textContent = text || ''; return; }
+  const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`(${names.map(esc).join('|')})`, 'g');
+  for (const part of String(text).split(re)) {
+    if (!part) continue;
+    if (links[part]) {
+      const a = document.createElement('a');
+      a.href = links[part].includes('leetcode.com') ? problemHref(links[part], null) : links[part];
+      a.textContent = part;
+      a.className = 'coach-link';
+      el.appendChild(a);
+    } else el.appendChild(document.createTextNode(part));
+  }
+}
+
+function renderCoach(c, items = []) {
   $('#coach-off').hidden = !!c?.on || c?.enabled === false;
   $('#coach').hidden = !c?.on;
   if (!c?.on) {
@@ -399,13 +419,32 @@ function renderCoach(c) {
   }
   $('#coach-when').textContent = c.busy ? 'thinking…' : c.error ? `couldn’t update: ${c.error}`
     : c.at ? `updated ${fmtAgo(c.at)}${c.model ? ` · ${c.model}` : ''}` : 'no plan yet';
-  $('#coach-note').textContent = c.note || (c.at ? '' : 'The coach plans as soon as there’s something to go on, or ask it now.');
+  linkify($('#coach-note'), c.note || (c.at ? '' : 'The coach plans as soon as there’s something to go on, or ask it now.'), c.links);
+  // its picks for today, right here: click one to open it, ✓ once solved
+  const picks = $('#coach-picks');
+  picks.textContent = '';
+  for (const it of items.filter(x => x.coach)) {
+    const li = document.createElement('li');
+    li.className = it.done ? 'done' : '';
+    const mark = document.createElement('span'); mark.className = 'cp-mark'; mark.textContent = it.done ? '✓' : '○';
+    const a = document.createElement('a');
+    a.href = it.site === 'leetcode' ? problemHref(it.url, null) : it.url;
+    a.textContent = it.title;
+    const meta = document.createElement('span');
+    meta.className = 'cp-meta';
+    meta.textContent = `${it.site === 'codeforces' ? `Codeforces ${it.rating}` : `LeetCode ${it.difficulty || ''}`} · ${it.coach}`;
+    li.append(mark, a, meta);
+    picks.appendChild(li);
+  }
+  picks.hidden = !picks.children.length;
   const ul = $('#coach-weak');
   ul.textContent = '';
   for (const w of c.weaknesses || []) {
     const li = document.createElement('li');
     const b = document.createElement('b'); b.textContent = w.area;
-    li.append(b, ` · ${w.evidence}`);
+    const ev = document.createElement('span');
+    linkify(ev, ` · ${w.evidence}`, c.links);
+    li.append(b, ev);
     ul.appendChild(li);
   }
 }

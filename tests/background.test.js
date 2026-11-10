@@ -350,6 +350,7 @@ test('ICPC coach: through the claude CLI helper, the plan sets the focus, adds a
     assert.equal(calls, 1);
     assert.equal(msg.type, 'coach');
     assert.ok(msg.schema && msg.system, 'the plan schema and the coach prompt go to claude');
+    assert.equal(msg.model, 'sonnet', 'Sonnet by default');
     r = await send({ kind: 'getToday' });
     assert.ok(r.coach.on && r.coach.note.startsWith('Start with implementation'));
     assert.equal(r.coach.model, 'claude-fable-5-2');
@@ -358,6 +359,7 @@ test('ICPC coach: through the claude CLI helper, the plan sets the focus, adds a
     assert.ok(drill && drill.key === 'drill-io' && drill.after[0] === 'impl', 'the drill hangs off implementation');
     const coached = r.items.filter(x => x.coach);
     assert.deepEqual(coached.map(x => x.coach), ['warm-up', 'loops'], 'its picks lead today; the made-up id is dropped');
+    for (const x of coached) assert.equal(r.coach.links[x.title], x.url, 'names it mentions can link to the problem');
     assert.deepEqual(r.items.map(x => x.slot), ['learn', 'learn', 'learn', 'stretch'], 'the set keeps its shape (no backlog here, so no review)');
     await send({ kind: 'getToday' });
     assert.equal(calls, 1, 'nothing new: no second call');

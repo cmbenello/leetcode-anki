@@ -79,6 +79,9 @@ test('what goes to Claude: progress, attempts and a shortlist, nothing personal'
 test('the message for the helper: the coach prompt, the plan schema, the summary as JSON', () => {
   const m = coachMessage({ x: 1 });
   assert.equal(m.type, 'coach');
+  assert.equal(m.model, 'sonnet', 'Sonnet unless Options says otherwise');
+  assert.equal(coachMessage({}, 'opus').model, 'opus');
+  assert.equal(coachMessage({}, 'fable').model, 'sonnet', 'only the models Options offers');
   assert.equal(m.system, COACH_SYSTEM);
   assert.equal(m.schema, PLAN_SCHEMA);
   assert.ok(m.prompt.endsWith('{"x":1}'));

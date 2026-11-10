@@ -263,6 +263,11 @@ async function refreshCf() {
   const st = await getSettings();
   $('#coach-install').textContent = `sh native/install.sh ${chrome.runtime.id}`;
   $('#coach-on').checked = st.coachEnabled !== false;
+  $('#coach-model').value = ['sonnet', 'opus', 'haiku'].includes(st.coachModel) ? st.coachModel : 'sonnet';
+  $('#coach-model').addEventListener('change', async () => {
+    await setSettings({ coachModel: $('#coach-model').value });
+    $('#coach-status').textContent = `The coach will use ${$('#coach-model').selectedOptions[0].textContent.split(' (')[0]}.`;
+  });
   const show = (t) => { $('#coach-status').textContent = t; };
   const check = async () => {
     show('Checking…');

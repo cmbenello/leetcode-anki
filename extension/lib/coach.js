@@ -20,7 +20,8 @@
 // small local helper (native/coach-host.mjs, registered with Chrome by
 // native/install.sh), which runs `claude -p` with every tool off and the
 // plan's JSON schema, and passes the answer back. No API key; it uses
-// whatever account the claude CLI is logged in with, and its default model.
+// whatever account the claude CLI is logged in with (Sonnet unless Options
+// says otherwise).
 // Pure: the native messaging lives in background.js.
 
 import { UNIT_BY_KEY } from './curriculum.js';
@@ -185,10 +186,17 @@ export function validatePlan(raw, { cfTags = new Set(), lcTags = new Set(), cand
   };
 }
 
-/** The message for the local helper: it runs claude with this system prompt, prompt and schema. */
-export function coachMessage(input) {
+// Which Claude runs the coach (the claude CLI's --model). Sonnet by default:
+// quick, and light on your Claude Code usage; Options can pick another.
+export const COACH_MODELS = ['sonnet', 'opus', 'haiku'];
+export const DEFAULT_COACH_MODEL = 'sonnet';
+export const coachModelOf = (m) => (COACH_MODELS.includes(m) ? m : DEFAULT_COACH_MODEL);
+
+/** The message for the local helper: it runs claude with this system prompt, prompt, schema and model. */
+export function coachMessage(input, model = DEFAULT_COACH_MODEL) {
   return {
     type: 'coach',
+    model: coachModelOf(model),
     system: COACH_SYSTEM,
     schema: PLAN_SCHEMA,
     prompt: `Here is where the student is. Plan their next steps.\n\n${JSON.stringify(input)}`,
