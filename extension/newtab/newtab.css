@@ -414,6 +414,14 @@ button.ghost.danger:hover { color: var(--danger); border-color: var(--danger); }
 .today-row .row-meta { padding-left: 86px; }
 .today-site { color: var(--ink-dim); }
 .today-why { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the ICPC pill flips the ring to the tree */
+.icpc-view { display: flex; flex-direction: column; justify-content: center; padding: 8px 4px 16px; }
+.icpc-head { display: flex; align-items: baseline; gap: 12px; margin: 0 0 14px 6px; }
+.icpc-title { font-size: 15px; font-weight: 500; color: var(--heading); }
+.icpc-view .st-node { font-size: 13.5px; height: 30px; }
+.flip-in { animation: flip-in 280ms ease-out; }
+@keyframes flip-in { from { opacity: 0; transform: translateY(8px) scale(0.99); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .flip-in { animation: none; } }
 /* ICPC path: the curriculum as a skill tree */
 .skill-tree { position: relative; overflow-x: auto; overflow-y: visible; padding: 4px 0 8px; }
 .st-inner { position: relative; }

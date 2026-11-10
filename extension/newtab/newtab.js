@@ -343,6 +343,7 @@ function renderList(sel, items, emptyMsg) {
 }
 
 async function load() {
+  applyMode();                         // the ring or the ICPC tree, as you left it
   safely('Goal view', loadGoals);      // independent of everything below
   safely('Dashboard', loadDashboard);
   safely('Today', () => loadToday());
@@ -352,7 +353,7 @@ async function load() {
 // The daily set (lib/curriculum.js): your current ICPC units, a stretch, and
 // a review that clears a Due-now area. Made once a day; ✓ when solved.
 const SLOT_WORD = { learn: 'learn', stretch: 'stretch', review: 'review' };
-try { localStorage.removeItem('lcanki.icpc'); localStorage.removeItem('lcanki.mode'); } catch (e) { /* the old ICPC ring's cache */ }
+try { localStorage.removeItem('lcanki.icpc'); } catch (e) { /* the old ICPC ring's cache */ }
 async function loadToday(swap = null) {
   const r = await send('getToday', swap ? { swap } : {});
   if (!r?.ok) {
@@ -374,7 +375,8 @@ async function loadToday(swap = null) {
     ul.appendChild(li);
   }
   for (const it of r.items) ul.appendChild(todayRow(it));
-  renderSkillTree(r.units, r.current.map(c => c.key));
+  lastTree = { units: r.units, current: r.current.map(c => c.key), since: r.since };
+  if (icpcMode) renderSkillTree(lastTree.units, lastTree.current);
 }
 
 // ------------------------------------------------------------ ICPC path ----
@@ -382,21 +384,22 @@ async function loadToday(swap = null) {
 // to the unit it builds on (lib/curriculum.js skillTree). Hover one for its
 // progress and everything it needs; click it for problems to try there.
 const TOPIC_HUE = Object.fromEntries(ICPC_TOPICS.map(t => [t.key, t.hue]));
-let treeState = null;
+let treeState = null, lastTree = null;
+const fmtSince = (ms) => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 function renderSkillTree(units, current) {
   const host = $('#skill-tree');
   const byKey = Object.fromEntries(units.map(u => [u.key, u]));
   const shape = skillTree(units);
   const done = units.filter(u => u.done).length;
-  $('#tree-sub').textContent = `${done} of ${units.length} units done`;
+  $('#tree-sub').textContent = `${done} of ${units.length} units done${lastTree?.since ? ` · counting from ${fmtSince(lastTree.since)}` : ''}`;
   host.textContent = '';
   const inner = document.createElement('div');
   inner.className = 'st-inner';
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.classList.add('st-lines');
   inner.appendChild(svg);
-  const ROW = 32;
-  const colW = Math.max(170, Math.floor((host.clientWidth || 900) / shape.cols));
+  const ROW = 40;
+  const colW = Math.max(180, Math.floor((host.clientWidth || 900) / shape.cols));
   inner.style.width = `${colW * shape.cols}px`;
   inner.style.height = `${shape.rows * ROW}px`;
   const el = {};
@@ -692,11 +695,39 @@ let shownKey = null;
 function writeHomeCache(home) {
   try { localStorage.setItem(HOME_CACHE, JSON.stringify(home)); } catch (e) { /* full or blocked: just slower next time */ }
 }
+// The ICPC pill flips the big view from your practice ring to the ICPC
+// curriculum's skill tree, in the same place; All practice (or a goal) flips
+// back. Which one you were on is remembered per browser.
+let icpcMode = false;
+try { icpcMode = localStorage.getItem('lcanki.mode') === 'icpc'; } catch (e) { /* storage blocked */ }
+let ringView = null;                         // the last view the ring was given
+function showRing(view) {
+  ringView = view;
+  if (icpcMode) return;                      // drawn when you flip back
+  growth.update(view);
+}
+function setMode(icpc) {
+  if (icpc === icpcMode) return;
+  icpcMode = icpc;
+  try { if (icpc) localStorage.setItem('lcanki.mode', 'icpc'); else localStorage.removeItem('lcanki.mode'); } catch (e) { /* fine */ }
+  applyMode(true);
+}
+function applyMode(animate = false) {
+  const ring = $('#growth'), tree = $('#icpc-view');
+  if (icpcMode) tree.style.minHeight = `${Math.max(ring.offsetHeight, 420)}px`;   // the page doesn't jump
+  ring.hidden = icpcMode;
+  tree.hidden = !icpcMode;
+  const shown = icpcMode ? tree : ring;
+  if (animate) { shown.classList.remove('flip-in'); void shown.offsetWidth; shown.classList.add('flip-in'); }
+  if (icpcMode) { if (lastTree) renderSkillTree(lastTree.units, lastTree.current); }
+  else if (ringView) growth.update(ringView);   // it was sized while hidden
+  renderPills();
+}
 function paintHome(c) {
   goalState = c.goals;
   renderPills();
   c.view.now = Date.now();                  // "recent" / "today" relative to now
-  growth.update(c.view);
+  showRing(c.view);
   shownKey = viewKey(c.view);
 }
 // 1. This page's last copy, synchronously, so the graph is in the very first
@@ -734,7 +765,7 @@ async function loadGoals() {
   loadNext(my);
   if (home?.view?.ok) {
     const key = viewKey(home.view);
-    if (key !== shownKey) { growth.update(home.view); shownKey = key; }
+    if (key !== shownKey) { showRing(home.view); shownKey = key; }
     writeHomeCache({ goals: home.goals, view: home.view });
   } else if (shownKey == null) {
     growth.fail(home?.view?.error || home?.error || 'no answer from the extension');
@@ -746,22 +777,38 @@ async function loadGoals() {
 function renderPills() {
   const wrap = $('#goal-pills');
   wrap.textContent = '';
+  const simple = (label, on, title, onClick) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'pill' + (on ? ' on' : '');
+    b.textContent = label;
+    b.title = title;
+    b.addEventListener('click', onClick);
+    wrap.appendChild(b);
+  };
+  simple('All practice', !icpcMode && !goalState.activeId, 'Everything you’ve solved', async () => {
+    if (goalState.activeId) { await send('setActiveGoal', { id: null }); setMode(false); loadGoals(); }
+    else setMode(false);
+  });
   for (const g of goalState.goals) {
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'pill' + (g.id === goalState.activeId ? ' on' : '');
+    const active = !icpcMode && g.id === goalState.activeId;
+    b.className = 'pill' + (active ? ' on' : '');
     const name = document.createElement('span'); name.textContent = g.name;
     const cnt = document.createElement('span'); cnt.className = 'pill-count';
     cnt.textContent = `${g.progress.done}/${g.progress.target}`;
     b.append(name, cnt);
-    b.title = g.id === goalState.activeId ? 'Click to edit' : 'Show this goal';
+    b.title = active ? 'Click to edit' : 'Show this goal';
     b.addEventListener('click', async () => {
-      if (g.id === goalState.activeId) { openForm(g); return; }
+      if (active) { openForm(g); return; }
+      setMode(false);
       await send('setActiveGoal', { id: g.id });
       loadGoals();
     });
     wrap.appendChild(b);
   }
+  simple('ICPC', icpcMode, 'The ICPC curriculum: what’s done, what you’re on, what opens next', () => setMode(true));
   // No "+ set a goal" pill: the graph shows all your practice. Goals made
   // earlier still show here and can be edited or deleted from their pill.
 }

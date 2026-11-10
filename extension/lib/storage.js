@@ -40,6 +40,8 @@ const DEFAULT_SETTINGS = {
   cfHandle: '',
   // how many problems in the daily set (2–8)
   dailyCount: 4,
+  // the ICPC curriculum counts solves from this day on (ms; set the first time it's shown)
+  icpcSince: null,
 
   // Daily reminder
   dailyReminderEnabled: false,

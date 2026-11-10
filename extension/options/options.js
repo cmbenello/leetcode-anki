@@ -237,6 +237,14 @@ async function refreshCf() {
 (async () => {
   const st = await getSettings();
   $('#cf-handle').value = st.cfHandle || '';
+  const ymd = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  if (Number.isFinite(st.icpcSince)) $('#icpc-since').value = ymd(st.icpcSince);
+  $('#icpc-since').addEventListener('change', async () => {
+    const v = $('#icpc-since').value;
+    if (!v) return;
+    await setSettings({ icpcSince: new Date(`${v}T00:00`).getTime() });   // local midnight
+    setStatus($('#status'), 'saved.', 'ok');
+  });
   $('#cf-sync').addEventListener('click', async () => {
     const handle = $('#cf-handle').value.trim();
     await setSettings({ cfHandle: handle });

@@ -287,6 +287,28 @@ test('topic suggestions: only problems on that arc, inside the active goal when 
   }
 });
 
+test('ICPC: the curriculum starts from scratch, so old solves tick nothing off; a daily set is made and kept', async () => {
+  freshStore();
+  // an old clean solve of an implementation-ish problem, before the curriculum's start day
+  const old = Date.now() - 30 * 864e5;
+  store.cards = { 'two-sum': { slug: 'two-sum', title: 'Two Sum', site: 'leetcode', reps: 1, due: Date.now() + 864e5,
+    history: [{ t: old, q: 4, submission: { status: 'Accepted' } }], submissions: [{ id: 'o1', t: old, status: 'Accepted' }] } };
+  const r = await send({ kind: 'getToday' });
+  assert.ok(r.ok, r.error);
+  assert.equal(r.units.filter(u => u.done).length, 0, 'nothing done yet');
+  assert.deepEqual(r.current.map(c => c.key), ['impl'], 'starts at the root');
+  const since = new Date(); since.setHours(0, 0, 0, 0);
+  assert.equal(r.since, since.getTime(), 'counting from the start of today');
+  assert.equal(store.settings.icpcSince, since.getTime(), 'remembered');
+  assert.equal(r.items.length, 4);
+  assert.ok(r.items.filter(x => x.slot === 'learn').every(x => x.unit === 'impl'));
+  const again = await send({ kind: 'getToday' });
+  assert.deepEqual(again.items.map(x => x.slug), r.items.map(x => x.slug), 'same set on the next tab');
+  const sw = await send({ kind: 'getToday', swap: r.items[0].slug });
+  assert.notEqual(sw.items[0].slug, r.items[0].slug, 'swapped');
+  assert.equal(sw.items[0].slot, r.items[0].slot);
+});
+
 test('★ star: set on a held solve, kept through Esc or a rating, shown on the graph', async () => {
   freshStore();
   await send({ kind: 'recordSubmission', slug: 'two-sum', title: 'Two Sum', url: URL_TS, status: 'Accepted', submissionId: '90', source: 'network' });

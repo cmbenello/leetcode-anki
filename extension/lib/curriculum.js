@@ -11,8 +11,9 @@
 //     scale by lcRating() (LeetCode has nothing for some units, e.g. flows).
 // A unit is done after NEED clean solves in its band (cleanScore ≥ 0.65,
 // lib/strength.js), at least TOP_NEED of them in the upper half: volume
-// alone at the easy end doesn't finish it. Solves you already have count,
-// so a long LeetCode history starts the tree part-grown.
+// alone at the easy end doesn't finish it. Only solves from the curriculum's
+// start day count (background.js icpcSince): it assumes you start from
+// scratch, so you begin at the root.
 //
 // The daily set (pickDaily) is `n` problems:
 //   * learn (about half): your current units, aimed at a ~65% chance;

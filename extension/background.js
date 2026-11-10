@@ -3,7 +3,7 @@
 
 import { newCard, grade as applyGrade, BUTTONS, formatDuration } from './lib/sm2.js';
 import {
-  getCard, upsertCard, getSettings, bumpStats, getStats, setStats, getCards, setCards,
+  getCard, upsertCard, getSettings, setSettings, bumpStats, getStats, setStats, getCards, setCards,
   pushSyncQueue, getSyncQueue, setSyncQueue,
   getMeta, getAllMeta, upsertMeta,
   getSchemaVersion, setSchemaVersion,
@@ -1126,16 +1126,27 @@ function curriculumItem(slug, cat, cf) {
                acRate: r.acRate, paid: r.paid, url: `https://leetcode.com/problems/${slug}/` } : null;
 }
 
+// The curriculum starts from scratch: units only count solves from its start
+// day on (settings.icpcSince, the day you first saw it unless you change it
+// in Options), so a long LeetCode history doesn't tick units off for you.
+async function icpcSince() {
+  const st = await getSettings();
+  if (Number.isFinite(st.icpcSince)) return st.icpcSince;
+  const d = new Date(); d.setHours(0, 0, 0, 0);
+  await setSettings({ icpcSince: d.getTime() });
+  return d.getTime();
+}
+
 async function curriculumInputs() {
   await cfIndex();
-  const ls = await learnerState();
+  const [ls, since] = [await learnerState(), await icpcSince()];
   const solves = [];
   for (const a of ls.attempts) {
-    if (!a.correct || cleanScore(a) < COVER_MIN) continue;
+    if (!a.correct || !(a.ts >= since) || cleanScore(a) < COVER_MIN) continue;
     const p = curriculumItem(a.slug, ls.cat, ls.cf);
-    if (p) solves.push({ ...p, t: a.ts > 1 ? a.ts : 0 });
+    if (p) solves.push({ ...p, t: a.ts });
   }
-  return { ...ls, solves };
+  return { ...ls, solves, since };
 }
 
 function dailyPool(ls, exclude) {
@@ -1173,10 +1184,10 @@ async function getToday({ swap = null } = {}) {
   let saved = (await chrome.storage.local.get(DAILY_KEY))[DAILY_KEY];
   const seed = [...`${day}:${swap || ''}`].reduce((h, ch) => (Math.imul(h, 31) + ch.charCodeAt(0)) | 0, 11);
   const rng = mulberry32(seed);
-  if (!saved || saved.day !== day || saved.n !== n) {
+  if (!saved || saved.day !== day || saved.n !== n || saved.since !== ls.since) {
     const review = await reviewPick(ls);
     const items = pickDaily({ state, pool: dailyPool(ls, []), pOf: (p) => predictItem(ls.st, p, now), review, n, rng });
-    saved = { day, n, made: now, items };
+    saved = { day, n, since: ls.since, made: now, items };
   } else if (swap) {
     // swap one: same kind of slot, anything not already in the set
     const i = saved.items.findIndex(x => x.slug === swap);
@@ -1217,7 +1228,7 @@ async function getToday({ swap = null } = {}) {
     if (streak > 3650) break;
   }
   return {
-    ok: true, day, n, items, done, streak,
+    ok: true, day, n, items, done, streak, since: ls.since,
     current: state.current.map(k => ({ key: k, label: UNIT_BY_KEY[k].label })),
     units: state.units.map(u => ({ key: u.key, label: u.label, short: u.short, topic: u.topic, band: u.band, after: u.after,
                                    n: u.n, top: u.top, done: u.done, open: u.open, last: u.last })),
