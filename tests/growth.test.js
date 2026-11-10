@@ -1,8 +1,7 @@
 // Run with:  node tests/growth.test.js
 // The growth view's layout is pure; these pin down how problems are placed and linked.
 import assert from 'node:assert/strict';
-import { layout, relate, primaryTopic, difficultyScore, spread, subtopicGroups, treeLayout, unitDepths, unitState } from '../extension/newtab/growth.js';
-import { UNITS, ICPC_TOPICS } from '../extension/lib/curriculum.js';
+import { layout, relate, primaryTopic, difficultyScore, spread, subtopicGroups } from '../extension/newtab/growth.js';
 
 const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
@@ -153,50 +152,6 @@ test('an opened topic lays out its subtopics as the arcs, on the same rings', ()
   const hues = L.sectors.map(s => s.hue);
   assert.ok(Math.max(...hues) - Math.min(...hues) <= 120, 'subtopic hues stay near the topic\'s own');
   assert.ok(L.sectors.every(s => s.labelR > L.rings[2]), 'labels outside the outer ring');
-});
-
-// ---- the ICPC ring and its curriculum tree ----
-const UN = (over = {}) => UNITS.map(u => ({ ...u, n: 0, top: 0, done: false, open: u.after.length === 0, ...(over[u.key] || {}) }));
-const icpcLayout = (probs = []) => layout(probs, { ...OPTS, keepEmpty: true, groups: ICPC_TOPICS, groupOf: (p) => p.icpcTopic, alsoOf: () => [] });
-
-test('ICPC ring: every topic keeps an arc, even with nothing solved there', () => {
-  const L = icpcLayout([P('a', [], { icpcTopic: 'dp' })]);
-  assert.equal(L.sectors.length, ICPC_TOPICS.length);
-  assert.ok(L.sectors.every(sec => sec.span > 0.1), 'empty arcs still have room to grow into');
-});
-
-test('curriculum tree: only the open edge is drawn, and it grows outward by depth inside the ring', () => {
-  const L = icpcLayout();
-  let t = treeLayout(L, UN(), ['impl']);
-  const start = Object.fromEntries(t.nodes.map(n => [n.key, n.state]));
-  assert.equal(start.impl, 'now', 'the root to start');
-  assert.deepEqual(Object.keys(start).filter(k => start[k] === 'next').sort(), ['bfsdfs', 'bits', 'numtheory', 'prefix', 'sorting'],
-    'with what opens after it dotted in; nothing deeper');
-  const done = { impl: { done: true, open: true }, sorting: { open: true }, prefix: { open: true }, numtheory: { open: true }, bits: { open: true }, bfsdfs: { open: true } };
-  t = treeLayout(L, UN(done), ['sorting', 'prefix']);
-  const st = Object.fromEntries(t.nodes.map(n => [n.key, n.state]));
-  assert.equal(st.impl, 'done');
-  assert.equal(st.sorting, 'now');
-  assert.equal(st.bfsdfs, 'open');
-  assert.equal(st.bsearch, 'next', 'both its prerequisites are open');
-  assert.equal(st.dsadv, undefined, 'deeper units are not drawn yet');
-  const d = unitDepths(UNITS);
-  assert.equal(d.impl, 0);
-  assert.equal(d.dsadv, 4);
-  for (const n of t.nodes) assert.ok(n.r > L.r0 && n.r < L.rings[0], `${n.key} sits between the hub and the inner ring`);
-  const r = Object.fromEntries(t.nodes.map(n => [n.key, n.r]));
-  assert.ok(r.impl < r.sorting && r.sorting < r.bsearch, 'deeper is further out');
-  assert.ok(t.links.some(l => l.a.key === 'impl' && l.b.key === 'sorting'));
-  assert.ok(t.links.filter(l => l.b.key === 'bsearch').every(l => l.faint), 'links into a unit not open yet are faint');
-});
-
-test('unitState: done, now, open, next, hidden', () => {
-  const by = { a: { done: true }, b: { open: true }, c: {} };
-  assert.equal(unitState({ key: 'x', done: true, after: [] }, by), 'done');
-  assert.equal(unitState({ key: 'x', open: true, after: [] }, by, ['x']), 'now');
-  assert.equal(unitState({ key: 'x', open: true, after: [] }, by), 'open');
-  assert.equal(unitState({ key: 'x', after: ['a', 'b'] }, by), 'next');
-  assert.equal(unitState({ key: 'x', after: ['c'] }, by), null);
 });
 
 let failed = 0;

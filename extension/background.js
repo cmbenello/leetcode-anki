@@ -20,7 +20,7 @@ import { validatePhases, normalizePhases, phasesFor, phaseSummary } from './lib/
 import { primaryTopic, topicTags, TOPICS } from './lib/topics.js';
 import { subtopicOf, subtopicTags, subtopicLabel } from './lib/subtopics.js';
 import { topicStrength, cleanScore } from './lib/strength.js';
-import { curriculumState, pickDaily, lcRating, unitOf, ratingRing, inUnit, icpcTopicOf, UNIT_BY_KEY, UNITS as UNITS_LIST, ICPC_TOPICS, LEARN_P } from './lib/curriculum.js';
+import { curriculumState, pickDaily, lcRating, inUnit, UNIT_BY_KEY, ICPC_TOPICS, LEARN_P } from './lib/curriculum.js';
 import { solvesFrom, settleCoverage, dueFamilies, RANK, COVER_MIN } from './lib/sisters.js';
 import { parseSnapshot, compactSubs, mergeSubs, cfAttempts, cfSolved, fetchCfCatalog, fetchCfStatus, drillCfId, isCf, cfUrl } from './lib/codeforces.js';
 
@@ -104,10 +104,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         case 'cfSync': {
           sendResponse(await cfSync({ force: true }));
-          break;
-        }
-        case 'getIcpcView': {
-          sendResponse(await getIcpcView());
           break;
         }
         case 'getUnitPicks': {
@@ -1223,47 +1219,13 @@ async function getToday({ swap = null } = {}) {
   return {
     ok: true, day, n, items, done, streak,
     current: state.current.map(k => ({ key: k, label: UNIT_BY_KEY[k].label })),
-    units: state.units.map(u => ({ key: u.key, label: u.label, topic: u.topic, band: u.band, after: u.after,
+    units: state.units.map(u => ({ key: u.key, label: u.label, short: u.short, topic: u.topic, band: u.band, after: u.after,
                                    n: u.n, top: u.top, done: u.done, open: u.open, last: u.last })),
     topics: ICPC_TOPICS,
   };
 }
 
-// The ICPC ring: every problem you've solved on either site, in the
-// curriculum's topics (by the unit it fits best) and on the ring for its
-// rating, plus the curriculum's units for the tree drawn over it.
-async function getIcpcView() {
-  const ls = await curriculumInputs();
-  const state = curriculumState(ls.solves);
-  const first = new Map();
-  for (const a of ls.attempts) if (a.correct && !first.has(a.slug)) first.set(a.slug, a.ts > 1 ? a.ts : 0);
-  const problems = [];
-  for (const [slug, t] of first) {
-    const p = curriculumItem(slug, ls.cat, ls.cf);
-    if (!p || p.rating == null) continue;
-    const u = unitOf(p);
-    problems.push({
-      slug, title: p.title, site: p.site, t, undated: t === 0,
-      difficulty: ratingRing(p.rating), rating: p.rating, acRate: null,
-      tags: p.site === 'codeforces' ? p.cfTags : p.lcTags, similar: ls.metaAll[slug]?.similar || [],
-      icpcTopic: icpcTopicOf(p), unit: u?.key || null,
-      // every unit this solve counts toward (lit on the ring when you hover the unit)
-      inUnits: UNITS_LIST.filter(x => p.rating >= x.band[0] && inUnit(x, p)).map(x => x.key),
-      url: p.site === 'leetcode' ? normalizeProblemUrl(ls.cards[slug]?.lastUrl || p.url) : p.url,
-    });
-  }
-  problems.sort((a, b) => a.t - b.t || (a.slug < b.slug ? -1 : 1));
-  const done = state.units.filter(u => u.done).length;
-  return {
-    ok: true, mode: 'icpc', goal: null, problems, phases: [], strength: null, now: Date.now(),
-    progress: { done, target: state.units.length, pct: done / state.units.length },
-    topics: ICPC_TOPICS, current: state.current,
-    units: state.units.map(u => ({ key: u.key, label: u.label, topic: u.topic, band: u.band, after: u.after,
-                                   n: u.n, top: u.top, done: u.done, open: u.open, last: u.last })),
-  };
-}
-
-// A few problems to try in one unit, aimed at a ~65% chance (the ring's unit suggestions).
+// A few problems to try in one unit, aimed at a ~65% chance (clicking a unit on the skill tree).
 async function getUnitPicks(key, k = 5) {
   const unit = UNIT_BY_KEY[key];
   if (!unit) return { ok: false, error: 'no such unit' };

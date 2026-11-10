@@ -22,11 +22,6 @@
 //              its own strength. Esc or "all topics" goes back; click a
 //              subtopic's label for a problem to try there
 //
-//   ICPC       the ICPC pill swaps in the curriculum's ring: its topics, every
-//              problem you've solved on Codeforces or LeetCode by rating, and
-//              the curriculum drawn over it as a tree (treeLayout) that grows
-//              outward as units are done. Click a unit for problems to try.
-//
 // Zoom with a pinch or ⌘/Ctrl+scroll, drag to pan, double-click to zoom in;
 // plain scrolling still scrolls the page. Geometry is built once per data
 // change into batched Path2D objects; zoom/pan only change the transform.
@@ -136,7 +131,7 @@ export function subtopicGroups(topic) {
  */
 export function layout(problems, {
   size, width = size, height = size, target, now = Date.now(),
-  groups = TOPIC_GROUPS, groupOf = topicOfProblem, alsoOf = alsoTopics, keepEmpty = false,
+  groups = TOPIC_GROUPS, groupOf = topicOfProblem, alsoOf = alsoTopics,
 }) {
   const cx = width / 2, cy = height / 2;
   const R = height / 2 - 52;
@@ -158,22 +153,19 @@ export function layout(problems, {
     (perRingCount[p._topic] ??= [0, 0, 0])[ringOf(p)] += 1;
   }
   const GROUP = Object.fromEntries(groups.map(g => [g.key, g]));
-  // keepEmpty (the ICPC ring): every arc stays, even with nothing solved
-  // there yet, so the curriculum has somewhere to grow into
-  const present = groups.map(g => g.key).filter(t => keepEmpty || counts[t]);
-  const maxCount = Math.max(1, ...present.map(t => counts[t] || 0));
+  const present = groups.map(g => g.key).filter(t => counts[t]);
+  const maxCount = Math.max(1, ...present.map(t => counts[t]));
   const GAP = present.length > 1 ? 0.035 : 0;
   const usable = TAU - GAP * present.length;
-  let wts = present.map(t => Math.max(3 / rings[1], ...(perRingCount[t] || [0, 0, 0]).map((c, j) => c / rings[j])));
-  if (keepEmpty) { const avg = wts.reduce((a, b) => a + b, 0) / (wts.length || 1); wts = wts.map(w => Math.max(w, 0.45 * avg)); }
+  const wts = present.map(t => Math.max(3 / rings[1], ...perRingCount[t].map((c, j) => c / rings[j])));
   const wsum = wts.reduce((a, b) => a + b, 0) || 1;
   const sectors = {};
   let a = -Math.PI / 2 + GAP / 2;
   present.forEach((t, i) => {
     const span = usable * (wts[i] / wsum);
     sectors[t] = {
-      topic: t, label: GROUP[t].label, start: a, span, mid: a + span / 2, count: counts[t] || 0, nodes: [],
-      hue: GROUP[t].hue ?? 220, intensity: 0.3 + 0.7 * Math.sqrt((counts[t] || 0) / maxCount),
+      topic: t, label: GROUP[t].label, start: a, span, mid: a + span / 2, count: counts[t], nodes: [],
+      hue: GROUP[t].hue ?? 220, intensity: 0.3 + 0.7 * Math.sqrt(counts[t] / maxCount),
     };
     a += span + GAP;
   });
@@ -296,70 +288,6 @@ export function layout(problems, {
   return { cx, cy, R, r0, n, target, nodes, scale, rings, crossLinks, sectors: Object.values(sectors) };
 }
 
-// ------------------------------------------------- the ICPC curriculum ----
-// Units of the curriculum (lib/curriculum.js) drawn as a tree growing out of
-// the hub, through the empty middle, toward the ring of problems: a unit's
-// distance from the centre is its depth (how many units it builds on, in a
-// chain), and it points at its topic's arc, where its problems are.
-//   done   a small filled dot          now   an outlined dot, labelled
-//   open   a faint outline             next  a dotted outline (opens once
-//                                             what it needs is done)
-// Units further out aren't drawn yet, so the tree grows as you go. Hover a
-// unit and the problems that count toward it light up on the ring.
-export function unitState(u, byKey, current = []) {
-  if (u.done) return 'done';
-  if (u.open) return current.includes(u.key) ? 'now' : 'open';
-  return u.after.every(k => byKey[k]?.done || byKey[k]?.open) ? 'next' : null;
-}
-export function unitDepths(units) {
-  const byKey = Object.fromEntries(units.map(u => [u.key, u])), depth = {};
-  const d = (u) => (depth[u.key] ??= u.after.length ? 1 + Math.max(...u.after.map(k => (byKey[k] ? d(byKey[k]) : 0))) : 0);
-  for (const u of units) d(u);
-  return depth;
-}
-export function treeLayout(L, units = [], current = []) {
-  const byKey = Object.fromEntries(units.map(u => [u.key, u]));
-  const depth = unitDepths(units);
-  const maxD = Math.max(1, ...Object.values(depth));
-  const rIn = L.r0 + 8, rOut = L.rings[0] - 18;
-  const byTopic = {};
-  for (const u of units) (byTopic[u.topic] ??= []).push(u);
-  const nodes = [], at = {};
-  for (const [topic, list] of Object.entries(byTopic)) {
-    const sec = L.sectors.find(x => x.topic === topic);
-    if (!sec) continue;
-    // every unit has a fixed place, drawn or not, so nothing moves as the tree grows;
-    // a topic's units fan across the middle of its arc, shallow to deep
-    const sorted = [...list].sort((a, b) => depth[a.key] - depth[b.key] || a.band[0] - b.band[0]);
-    const fan = Math.min(sec.span * 0.7, 0.5);
-    sorted.forEach((u, i) => {
-      const ang = sec.mid + (sorted.length > 1 ? (i / (sorted.length - 1) - 0.5) * fan : 0);
-      const r = rIn + (rOut - rIn) * (depth[u.key] + 0.5) / (maxD + 1);
-      const state = unitState(u, byKey, current);
-      const nd = { ...u, depth: depth[u.key], ang, r, x: L.cx + Math.cos(ang) * r, y: L.cy + Math.sin(ang) * r, state, hue: sec.hue };
-      at[u.key] = nd;
-      if (state) nodes.push(nd);
-    });
-  }
-  const links = [];
-  for (const nd of nodes) for (const k of nd.after) if (at[k]?.state) links.push({ a: at[k], b: nd, faint: nd.state === 'next' });
-  return { nodes, links, step: (rOut - rIn) / (maxD + 1) };
-}
-// parent (inner) to child (outer), the radial-tree way: out from the parent,
-// round an arc just outside its layer, then out to the child. Nothing crosses
-// the middle, and a parent's branches share their arc.
-function treeLinkPath(path, L, a, b, step) {
-  const rm = a.r + step * 0.5;
-  const a0 = a.ang;
-  let a1 = b.ang;
-  while (a1 - a0 > Math.PI) a1 -= TAU;
-  while (a1 - a0 < -Math.PI) a1 += TAU;
-  path.moveTo(a.x, a.y);
-  path.lineTo(L.cx + Math.cos(a0) * rm, L.cy + Math.sin(a0) * rm);
-  path.arc(L.cx, L.cy, rm, a0, a1, a1 < a0);
-  path.lineTo(b.x, b.y);
-}
-
 // "built on" links bow inward along the topic; cross-topic links bundle
 // through hubs near the centre (one hub per topic).
 function linkPath(path, L, a, b) {
@@ -418,7 +346,7 @@ function buildPaint(L, phase = null) {
  * Mount the view. Returns { update(view), fail(msg), retheme() }.
  * view: { goal, progress: { done, target, pct, daysLeft, perDay }, problems, now }
  */
-export function mountGrowth(root, { onOpen, onTopic, onUnit, onOpenSuggestion } = {}) {
+export function mountGrowth(root, { onOpen, onTopic, onOpenSuggestion } = {}) {
   root.innerHTML = `
     <div class="growth-stage">
       <canvas class="growth-canvas"></canvas>
@@ -473,15 +401,10 @@ export function mountGrowth(root, { onOpen, onTopic, onUnit, onOpenSuggestion } 
     canvas.style.height = `${H}px`;
     stage.style.height = `${H}px`;
   }
-  const isIcpc = () => view?.mode === 'icpc';
-  let tree = null, hoverUnit = null;
   function layoutFor(f) {
     if (!view) return layout([], { width: W, height: H, target: 1 });
     const opts = { width: W, height: H, target: view.progress.target, now: view.now };
     const probs = view.problems.map(p => ({ ...p }));
-    if (isIcpc()) {
-      return layout(probs, { ...opts, keepEmpty: true, groups: view.topics, groupOf: (p) => p.icpcTopic, alsoOf: () => [] });
-    }
     return f ? layout(probs.filter(p => topicOfProblem(p) === f), { ...opts, ...subtopicGroups(f) }) : layout(probs, opts);
   }
   // "your weakest", "2nd strongest"… among the arcs on screen, for the label card
@@ -499,7 +422,6 @@ export function mountGrowth(root, { onOpen, onTopic, onUnit, onOpenSuggestion } 
     morph = null;
     L = layoutFor(focus);
     paint = buildPaint(L, phase);
-    tree = isIcpc() ? treeLayout(L, view.units, view.current) : null;
     settleVisuals();
   }
 
@@ -574,7 +496,6 @@ export function mountGrowth(root, { onOpen, onTopic, onUnit, onOpenSuggestion } 
 
     ctx.lineCap = 'round';
     if (morph) { drawMorph(ctx, k); return; }
-    if (tree) drawTreeLinks(ctx, k);
     const lf = linkFade();                       // links ease in once a slide lands
     if (anim) stepTransition();
     if (!phase && !anim) {
@@ -683,153 +604,7 @@ export function mountGrowth(root, { onOpen, onTopic, onUnit, onOpenSuggestion } 
       ctx.fill();
     }
 
-    if (tree && hoverUnit) {
-      // the problems that count toward the hovered unit, lit on the ring
-      ctx.beginPath();
-      for (const nd of L.nodes) {
-        if (!(nd.inUnits || []).includes(hoverUnit.key)) continue;
-        const r = nd.dot * 1.7 / k;
-        ctx.moveTo(nd.x + r, nd.y);
-        ctx.arc(nd.x, nd.y, r, 0, TAU);
-      }
-      ctx.fillStyle = hsla(hoverUnit.hue, 80, 0.95);
-      ctx.fill();
-    }
-    if (tree) drawTreeUnits(ctx, k);
     drawLabels(ctx, L, focus, 1, true);
-  }
-
-  // The curriculum tree: links under the dots, units over them.
-  function drawTreeLinks(ctx, k) {
-    const solid = new Path2D(), faint = new Path2D();
-    for (const l of tree.links) treeLinkPath(l.faint ? faint : solid, L, l.a, l.b, tree.step);
-    ctx.save();
-    ctx.strokeStyle = COLORS.label;
-    ctx.globalAlpha = 0.32;
-    ctx.lineWidth = 0.9 / k;
-    ctx.stroke(solid);
-    ctx.globalAlpha = 0.22;
-    ctx.setLineDash([1.5 / k, 4 / k]);
-    ctx.stroke(faint);
-    if (hoverUnit) {
-      const p = new Path2D();
-      for (const l of tree.links) if (l.a === hoverUnit || l.b === hoverUnit) treeLinkPath(p, L, l.a, l.b, tree.step);
-      ctx.setLineDash([]);
-      ctx.globalAlpha = 0.9;
-      ctx.strokeStyle = COLORS.hi;
-      ctx.lineWidth = 1.2 / k;
-      ctx.stroke(p);
-    }
-    ctx.restore();
-  }
-  function drawTreeUnits(ctx, k) {
-    ctx.save();
-    for (const u of tree.nodes) {
-      const on = hoverUnit === u;
-      const r = (u.state === 'now' ? 5 : u.state === 'done' ? 3.4 : 4) / k * (on ? 1.25 : 1);
-      // a little clear space so the dots underneath don't crowd it
-      ctx.beginPath();
-      ctx.arc(u.x, u.y, r + 2 / k, 0, TAU);
-      ctx.fillStyle = COLORS.bg;
-      ctx.globalAlpha = 0.85;
-      ctx.fill();
-      ctx.globalAlpha = 1;
-      ctx.beginPath();
-      ctx.arc(u.x, u.y, r, 0, TAU);
-      if (u.state === 'done') {
-        ctx.fillStyle = hsla(u.hue, 72, on ? 1 : 0.8);
-        ctx.fill();
-      } else {
-        ctx.setLineDash(u.state === 'next' ? [1.2 / k, 2.4 / k] : []);
-        ctx.lineWidth = (u.state === 'now' ? 1.4 : 1) / k;
-        ctx.strokeStyle = u.state === 'now' ? hsla(u.hue, 74, on ? 1 : 0.95)
-          : u.state === 'open' ? hsla(u.hue, 66, on ? 0.9 : 0.55) : COLORS.label;
-        ctx.globalAlpha = u.state === 'next' && !on ? 0.6 : 1;
-        ctx.stroke();
-        ctx.setLineDash([]);
-        if (u.state === 'now') {
-          ctx.beginPath();
-          ctx.arc(u.x, u.y, 1.3 / k, 0, TAU);
-          ctx.fillStyle = hsla(u.hue, 74, 0.95);
-          ctx.fill();
-        }
-        ctx.globalAlpha = 1;
-      }
-    }
-    // the units you're on now are named, quietly, just outside them
-    ctx.font = `${11 / s}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
-    ctx.textBaseline = 'middle';
-    for (const u of tree.nodes) {
-      if (u.state !== 'now' && hoverUnit !== u) continue;
-      const c = Math.cos(u.ang), sn = Math.sin(u.ang), off = 10 / s;
-      const lx = u.x + c * off, ly = u.y + sn * off;
-      ctx.textAlign = Math.abs(c) < 0.3 ? 'center' : c > 0 ? 'left' : 'right';
-      ctx.lineWidth = 3 / s;
-      ctx.strokeStyle = COLORS.bg;
-      ctx.strokeText(u.label, lx, ly + (Math.abs(c) < 0.3 ? sn * 4 / s : 0));
-      ctx.fillStyle = COLORS.hi;
-      ctx.globalAlpha = 0.85;
-      ctx.fillText(u.label, lx, ly + (Math.abs(c) < 0.3 ? sn * 4 / s : 0));
-      ctx.globalAlpha = 1;
-    }
-    ctx.restore();
-  }
-  function unitAt(mx, my) {
-    if (!tree) return null;
-    const x = (mx - tx) / s, y = (my - ty) / s;
-    let best = null, bd = Infinity;
-    for (const u of tree.nodes) {
-      const d = Math.hypot(u.x - x, u.y - y);
-      if (d <= 8 / s && d < bd) { bd = d; best = u; }
-    }
-    return best;
-  }
-  function showUnitTip(u) {
-    tip.textContent = '';
-    const head = document.createElement('div');
-    head.className = 'tip-head';
-    const sw = document.createElement('i');
-    sw.className = 'tip-dot';
-    sw.style.background = hsla(u.hue, 72, 0.9);
-    const b = document.createElement('b');
-    b.textContent = u.label;
-    head.append(sw, b);
-    const meta = document.createElement('div');
-    meta.className = 'tip-meta';
-    const byKey = Object.fromEntries(view.units.map(x => [x.key, x]));
-    meta.textContent = u.state === 'done' ? `done · ${u.n} solved cleanly`
-      : u.state === 'next' ? `opens after ${u.after.filter(k => !byKey[k]?.done).map(k => byKey[k]?.label || k).join(' and ')}`
-      : `${u.state === 'now' ? 'working on it' : 'open'} · ${Math.min(u.n, 5)} of 5 solved, ${Math.min(u.top, 2)} of 2 in the harder half`;
-    const band = document.createElement('div');
-    band.className = 'tip-from';
-    band.textContent = `problems rated ${u.band[0]}–${u.band[1]}, Codeforces or LeetCode`;
-    tip.append(head, meta, band);
-    if (u.state !== 'next') {
-      const hint = document.createElement('div');
-      hint.className = 'tip-also';
-      hint.textContent = 'click for a problem to try';
-      tip.appendChild(hint);
-    }
-    tip.hidden = false;
-    const off = (stage.clientWidth - W) / 2;
-    const ax = off + u.x * s + tx, ay = u.y * s + ty;
-    const tw = tip.offsetWidth || 220, th = tip.offsetHeight || 70;
-    tip.style.left = `${ax + 14 + tw > off + W ? ax - 14 - tw : ax + 14}px`;
-    tip.style.top = `${ay - th - 12 < 0 ? ay + 14 : ay - th - 12}px`;
-  }
-  // a unit's suggestions, in the same card as a subtopic's
-  async function openUnitSuggest(u) {
-    const sx = tx + u.x * s, sy = ty + u.y * s;
-    const box = { x0: sx - 6, x1: sx + 6, y0: sy - 6, y1: sy + 6 };
-    sugState = { unit: u.key, label: u.label, box, recs: null, i: 0 };
-    tip.hidden = true;
-    renderSuggest();
-    requestDraw();
-    let recs = [];
-    try { recs = (await onUnit?.(u.key)) || []; } catch (e) { recs = []; }
-    if (sugState?.unit !== u.key) return;
-    sugState.recs = recs;
-    renderSuggest();
   }
 
   function linkFade() {
@@ -957,13 +732,6 @@ export function mountGrowth(root, { onOpen, onTopic, onUnit, onOpenSuggestion } 
         : ph.to ? `${fmtDay(ph.from)} – ${fmtDay(ph.to)}` : `since ${fmtDay(ph.from)}`;
       return;
     }
-    if (isIcpc()) {
-      root.querySelector('.growth-goal').textContent = 'ICPC';
-      root.querySelector('.growth-done').textContent = view.progress.done;
-      root.querySelector('.growth-target').textContent = ` / ${view.progress.target}`;
-      root.querySelector('.growth-pace').textContent = 'units done';
-      return;
-    }
     const g = view.goal, p = view.progress;
     root.querySelector('.growth-goal').textContent = g ? g.name : 'All practice';
     root.querySelector('.growth-done').textContent = p.done;
@@ -1077,7 +845,7 @@ export function mountGrowth(root, { onOpen, onTopic, onUnit, onOpenSuggestion } 
   // cursor, leaving the window, switching tabs.
   function clearHover() {
     tip.hidden = true;
-    if (hover || hoverLabel || hoverUnit) { hover = null; hoverLabel = null; hoverUnit = null; requestDraw(); }
+    if (hover || hoverLabel) { hover = null; hoverLabel = null; requestDraw(); }
     if (!drag) canvas.style.cursor = s > 1 ? 'grab' : 'default';
   }
   canvas.addEventListener('pointerleave', () => { if (!drag) clearHover(); });
@@ -1112,14 +880,6 @@ export function mountGrowth(root, { onOpen, onTopic, onUnit, onOpenSuggestion } 
       return;
     }
     const [mx, my] = local(e);
-    const un = unitAt(mx, my);
-    if (un !== hoverUnit) { hoverUnit = un; requestDraw(); }
-    if (un) {
-      if (hover) { hover = null; requestDraw(); }
-      showUnitTip(un);
-      canvas.style.cursor = un.state === 'next' ? 'default' : 'pointer';
-      return;
-    }
     const lb = labelAt(mx, my);
     if ((lb?.sec.topic ?? null) !== hoverLabel) { hoverLabel = lb?.sec.topic ?? null; requestDraw(); }
     if (lb) {
@@ -1140,20 +900,7 @@ export function mountGrowth(root, { onOpen, onTopic, onUnit, onOpenSuggestion } 
   canvas.addEventListener('click', (e) => {
     if (drag?.moved || morph) return;
     const [mx, my] = local(e);
-    const un = unitAt(mx, my);
-    if (un) {
-      if (un.state === 'next') return;
-      if (sugState?.unit === un.key) closeSuggest(); else openUnitSuggest(un);
-      return;
-    }
     const lb = labelAt(mx, my);
-    if (lb && isIcpc()) {
-      // no subtopics here: the topic's label suggests from the unit you'd do next in it
-      const inTopic = (tree?.nodes || []).filter(u => u.topic === lb.sec.topic);
-      const u = inTopic.find(x => x.state === 'now') || inTopic.find(x => x.state === 'open') || inTopic.find(x => x.state === 'done');
-      if (u) { if (sugState?.unit === u.key) closeSuggest(); else openUnitSuggest(u); }
-      return;
-    }
     if (lb) {
       if (!focus) { setFocus(lb.sec.topic); return; }                      // open the topic
       if (sugState?.sub === lb.sec.topic) closeSuggest(); else openSuggest(lb);   // a problem to try there
@@ -1239,7 +986,6 @@ export function mountGrowth(root, { onOpen, onTopic, onUnit, onOpenSuggestion } 
 
   // Hovering an arc's label: how many you've solved there and how strong you are.
   function showLabelTip(box) {
-    if (isIcpc()) { showIcpcLabelTip(box); return; }
     const sec = box.sec, v = strengthIn(focus, sec.topic);
     tip.textContent = '';
     const head = document.createElement('div');
@@ -1280,41 +1026,6 @@ export function mountGrowth(root, { onOpen, onTopic, onUnit, onOpenSuggestion } 
     tip.style.top = `${Math.max(8, y)}px`;
   }
 
-  function showIcpcLabelTip(box) {
-    const sec = box.sec;
-    tip.textContent = '';
-    const head = document.createElement('div');
-    head.className = 'tip-head';
-    const sw = document.createElement('i');
-    sw.className = 'tip-dot';
-    sw.style.background = paint.tone[sec.topic]?.recent || COLORS.hi;
-    const b = document.createElement('b');
-    b.textContent = sec.label;
-    head.append(sw, b);
-    const meta = document.createElement('div');
-    meta.className = 'tip-meta';
-    meta.textContent = `${sec.count} solved here`;
-    tip.append(head, meta);
-    const units = (view.units || []).filter(u => u.topic === sec.topic);
-    if (units.length) {
-      const list = document.createElement('div');
-      list.className = 'tip-from';
-      list.textContent = units.map(u => `${u.label}${u.done ? ' ✓' : (view.current || []).includes(u.key) ? ' (now)' : ''}`).join(' · ');
-      tip.appendChild(list);
-      const hint = document.createElement('div');
-      hint.className = 'tip-also';
-      hint.textContent = 'click for a problem to try';
-      tip.appendChild(hint);
-    }
-    tip.hidden = false;
-    const off = (stage.clientWidth - W) / 2;
-    const tw = tip.offsetWidth || 220, th = tip.offsetHeight || 70;
-    let x = off + (box.x0 + box.x1) / 2 - tw / 2, y = box.y1 + 6;
-    if (y + th > H) y = box.y0 - th - 6;
-    tip.style.left = `${Math.max(8, Math.min(stage.clientWidth - tw - 8, x))}px`;
-    tip.style.top = `${Math.max(8, y)}px`;
-  }
-
   function showTip(nd) {
     const when = nd.undated ? 'on NeetCode'
       : new Date(nd.t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
@@ -1333,8 +1044,7 @@ export function mountGrowth(root, { onOpen, onTopic, onUnit, onOpenSuggestion } 
     const ph = view?.phases?.some(p => p.id !== 'unstructured')
       ? (nd.phases || [nd.phase]).map(id => phaseInfo(id)?.name).filter(Boolean).join(', ') || null
       : null;
-    const diff = isIcpc() ? `${nd.site === 'codeforces' ? 'Codeforces' : 'LeetCode'} ${nd.rating}` : nd.difficulty;
-    meta.textContent = [diff, secLabel(nd.sec), when, ph, due ? 'due' : null].filter(Boolean).join(' · ');
+    meta.textContent = [nd.difficulty, secLabel(nd.sec), when, ph, due ? 'due' : null].filter(Boolean).join(' · ');
     tip.append(head, meta);
     if (nd.parentTitle) {
       const from = document.createElement('div');
@@ -1381,9 +1091,8 @@ export function mountGrowth(root, { onOpen, onTopic, onUnit, onOpenSuggestion } 
     /** Re-read theme colours and redraw in place. */
     retheme() { readColors(); requestDraw(); },
     update(v) {
-      const sameGoal = view && v.goal?.id === view.goal?.id && (v.mode || null) === (view.mode || null);
+      const sameGoal = view && v.goal?.id === view.goal?.id;
       view = v;
-      if (v.mode === 'icpc') focus = null;
       if (phase && !phaseInfo(phase)) phase = null;   // that phase was deleted, or no longer has anything
       if (focus && !v.problems.some(p => topicOfProblem(p) === focus)) focus = null;
       backBtn.hidden = !focus;

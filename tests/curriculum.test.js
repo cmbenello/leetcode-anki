@@ -1,7 +1,7 @@
 // Run with:  node tests/curriculum.test.js
 // The ICPC curriculum: units that open as the ones they build on are done, and the daily set.
 import assert from 'node:assert/strict';
-import { UNITS, UNIT_BY_KEY, ICPC_TOPICS, inUnit, curriculumState, pickDaily, lcRating, icpcTopicOf, unitOf, NEED } from '../extension/lib/curriculum.js';
+import { UNITS, UNIT_BY_KEY, ICPC_TOPICS, inUnit, curriculumState, pickDaily, lcRating, skillTree, unitStatus, NEED } from '../extension/lib/curriculum.js';
 
 const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
@@ -64,13 +64,31 @@ test('daily set: learn, a stretch and a review, aimed at their chances; n sets t
   assert.equal(pickDaily({ state, pool, pOf, review, n: 7, rng: () => 0 }).length, 7);
 });
 
-test('dots go in an arc by their tags; every unit topic is an arc', () => {
+test('skill tree: a tree read left to right, every unit placed once, each next to what it builds on', () => {
   const topics = new Set(ICPC_TOPICS.map(t => t.key));
   for (const u of UNITS) assert.ok(topics.has(u.topic), u.key);
-  assert.equal(icpcTopicOf(lc('a', 'Medium', 50, ['array', 'binary-tree', 'depth-first-search'])), 'trees');
-  assert.equal(icpcTopicOf(lc('b', 'Easy', 70, ['array', 'string'])), 'basics', 'plain strings are implementation');
-  assert.equal(icpcTopicOf(cf('c', 1500, ['dp', 'greedy'])), 'dp');
-  assert.equal(unitOf(cf('d', 1950, ['dp']))?.key, 'dp2', 'the band centred nearest');
+  const t = skillTree();
+  const at = Object.fromEntries(t.nodes.map(n => [n.key, n]));
+  assert.equal(t.nodes.length, UNITS.length);
+  assert.equal(new Set(t.nodes.map(n => `${n.col}:${n.row}`)).size, UNITS.length, 'no two units in one spot');
+  for (const n of t.nodes) {
+    if (!n.parent) { assert.equal(n.key, 'impl'); continue; }
+    assert.equal(at[n.parent].col, n.col - 1, `${n.key} sits one column right of ${n.parent}`);
+    assert.ok(at[n.parent].row <= n.row, `${n.key} is level with or below ${n.parent}`);
+    assert.deepEqual([n.parent, ...n.also].sort(), [...UNIT_BY_KEY[n.key].after].sort());
+  }
+  assert.equal(at.dnc.parent, 'dp2', 'hangs off its deepest prerequisite');
+  assert.deepEqual(at.dnc.also, ['combin']);
+  assert.deepEqual(['impl', 'sorting', 'bsearch', 'rangeq', 'dsadv'].map(k => at[k].row), [0, 0, 0, 0, 0], 'the longest chain runs straight across');
+});
+
+test('unit status: done, now, open, next, locked', () => {
+  const by = { a: { done: true }, b: { open: true }, c: {} };
+  assert.equal(unitStatus({ key: 'x', done: true, after: [] }, by), 'done');
+  assert.equal(unitStatus({ key: 'x', open: true, after: [] }, by, ['x']), 'now');
+  assert.equal(unitStatus({ key: 'x', open: true, after: [] }, by), 'open');
+  assert.equal(unitStatus({ key: 'x', after: ['a', 'b'] }, by), 'next');
+  assert.equal(unitStatus({ key: 'x', after: ['c'] }, by), 'locked');
 });
 
 let failed = 0;

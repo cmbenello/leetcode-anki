@@ -28,9 +28,7 @@ export const LEARN_P = 0.65;
 export const STRETCH_P = 0.4;
 export const REVIEW_P = 0.7;
 
-// Sectors of the ICPC ring, in an order that keeps units and the units they
-// build on in neighbouring arcs (prefix sums → strings, number theory →
-// geometry, DP → games / tree DP, BFS → trees), so the tree's links stay short.
+// The topics units belong to (a unit's dot on the skill tree takes its hue).
 export const ICPC_TOPICS = [
   { key: 'basics',   label: 'implementation', hue: 210 },
   { key: 'greedy',   label: 'greedy & constructive', hue: 30 },
@@ -44,30 +42,15 @@ export const ICPC_TOPICS = [
   { key: 'graphs',   label: 'graphs', hue: 200 },
 ];
 
-// Which arc a solved problem's dot goes in, by its tags (either site), most
-// specific first; "implementation" is what's left. LeetCode's plain
-// "string" is implementation here: the strings arc is string algorithms.
-const TOPIC_TAGS = [
-  ['geometry', ['geometry']],
-  ['trees', ['trees', 'tree', 'binary-tree', 'binary-search-tree', 'lowest-common-ancestor', 'binary-lifting']],
-  ['graphs', ['graphs', 'dfs and similar', 'shortest paths', 'dsu', 'flows', 'graph matchings', '2-sat', 'graph', 'breadth-first-search',
-              'depth-first-search', 'union-find', 'shortest-path', 'topological-sort', 'minimum-spanning-tree', 'strongly-connected-component']],
-  ['strings', ['strings', 'hashing', 'string suffix structures', 'string-matching', 'rolling-hash', 'hash-function', 'suffix-array', 'trie']],
-  ['dp', ['dp', 'dynamic-programming', 'memoization']],
-  ['ds', ['data structures', 'segment-tree', 'binary-indexed-tree', 'heap-priority-queue', 'stack', 'monotonic-stack', 'queue',
-          'monotonic-queue', 'ordered-set', 'design', 'linked-list', 'doubly-linked-list']],
-  ['math', ['math', 'number theory', 'combinatorics', 'probabilities', 'games', 'fft', 'matrices', 'chinese remainder theorem',
-            'divide and conquer', 'meet-in-the-middle', 'number-theory', 'probability-and-statistics', 'game-theory', 'divide-and-conquer']],
-  ['search', ['binary search', 'two pointers', 'ternary search', 'binary-search', 'two-pointers', 'sliding-window', 'prefix-sum']],
-  ['greedy', ['greedy', 'constructive algorithms', 'sortings', 'sorting']],
-];
-export function icpcTopicOf(p) {
-  const tags = new Set(p.site === 'codeforces' ? p.cfTags || [] : p.lcTags || []);
-  for (const [topic, list] of TOPIC_TAGS) if (list.some(t => tags.has(t))) return topic;
-  return 'basics';
-}
-
-const U = (key, label, topic, band, cf, lc, after = []) => ({ key, label, topic, band, cf, lc, after });
+const U = (key, label, topic, band, cf, lc, after = []) => ({ key, label, short: SHORT[key] || label, topic, band, cf, lc, after });
+// shorter names for the skill tree
+const SHORT = {
+  impl: 'implementation', sorting: 'sorting & greedy', prefix: 'prefix sums', numtheory: 'number theory',
+  bits: 'bits & brute force', bsearch: 'binary search', bfsdfs: 'BFS & DFS', dp1: 'DP basics', constructive: 'constructive',
+  trees: 'trees', dsu: 'DSU & MST', shortest: 'shortest paths', combin: 'combinatorics', strings: 'hashing & KMP',
+  games: 'games', dp2: 'DP: knapsack, bitmask', rangeq: 'range queries', geometry: 'geometry', treedp: 'LCA & tree DP',
+  dsadv: 'advanced DS', flows: 'flows & matching', suffix: 'suffix structures', dnc: 'D&C, FFT',
+};
 
 export const UNITS = [
   U('impl', 'implementation', 'basics', [800, 1200], ['implementation', 'brute force'], ['simulation', 'enumeration']),
@@ -118,19 +101,52 @@ export function inUnit(unit, p) {
 
 const mid = (u) => (u.band[0] + u.band[1]) / 2;
 
-/** The unit a problem fits best (its band centred nearest the rating), or null. */
-export function unitOf(p) {
-  let best = null, bd = Infinity;
-  for (const u of UNITS) {
-    if (!inUnit(u, p)) continue;
-    const d = Math.abs(mid(u) - p.rating);
-    if (d < bd) { bd = d; best = u; }
+/**
+ * The skill tree's shape, read left to right. A unit hangs off the
+ * prerequisite it builds on most directly (its deepest one; the first listed
+ * on a tie), so the picture is a tree; its other prerequisites are kept in
+ * `also` (shown on hover). Column = depth. A parent sits on its first child's
+ * row, and the child with the longest chain below it goes first, so the
+ * main lines run straight across.
+ * → { nodes: [{ key, col, row, parent, also }], rows, cols }
+ */
+export function skillTree(units = UNITS) {
+  const byKey = Object.fromEntries(units.map(u => [u.key, u]));
+  const depth = {};
+  const d = (u) => (depth[u.key] ??= u.after.length ? 1 + Math.max(...u.after.map(k => d(byKey[k]))) : 0);
+  units.forEach(d);
+  const parent = {}, kids = {};
+  for (const u of units) {
+    if (!u.after.length) continue;
+    const p = u.after.reduce((best, k) => (depth[k] > depth[best] ? k : best), u.after[0]);
+    parent[u.key] = p;
+    (kids[p] ??= []).push(u.key);
   }
-  return best;
+  const height = {};
+  const h = (k) => (height[k] ??= (kids[k] || []).length ? 1 + Math.max(...kids[k].map(h)) : 0);
+  const rowOf = {};
+  let rows = 0;
+  const place = (k) => {
+    const ch = [...(kids[k] || [])].sort((a, b) => h(b) - h(a));
+    if (!ch.length) { rowOf[k] = rows++; return; }
+    ch.forEach(place);
+    rowOf[k] = rowOf[ch[0]];
+  };
+  for (const u of units) if (!u.after.length) place(u.key);
+  return {
+    nodes: units.map(u => ({ key: u.key, col: depth[u.key], row: rowOf[u.key], parent: parent[u.key] ?? null,
+                             also: u.after.filter(k => k !== parent[u.key]) })),
+    rows, cols: 1 + Math.max(...Object.values(depth)),
+  };
 }
 
-/** The ring's difficulty label for a rating (inner ring under 1200, outer from 1800). */
-export const ratingRing = (r) => (r == null ? 'Medium' : r < 1200 ? 'Easy' : r < 1800 ? 'Medium' : 'Hard');
+/** done · now (one of the two you're on) · open · next (opens once what it needs is open) · locked */
+export function unitStatus(u, byKey, current = []) {
+  if (u.done) return 'done';
+  if (u.open) return current.includes(u.key) ? 'now' : 'open';
+  return u.after.every(k => byKey[k]?.done || byKey[k]?.open) ? 'next' : 'locked';
+}
+
 
 /**
  * Where you are in the curriculum.

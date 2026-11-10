@@ -1,6 +1,7 @@
 import { getCards, getSettings, setSettings } from '../lib/storage.js';
 import { dayKey, dayKeyMs, computeStreak } from '../lib/dates.js';
 import { mountGrowth } from './growth.js';
+import { skillTree, unitStatus, ICPC_TOPICS } from '../lib/curriculum.js';
 
 // Where problem links go: LeetCode, or NeetCode's page when one exists.
 let openOn = 'leetcode';
@@ -14,11 +15,6 @@ const growth = mountGrowth(document.getElementById('growth'), {
   onTopic: async (topic, sub = null) => {
     const r = await send('getRecommendations', { id: goalState.activeId, topic, sub, k: 5 });
     return r?.ok ? r.recs.map(x => ({ ...x, href: problemHref(x.url, x.ncUrl) })) : [];
-  },
-  // a unit of the ICPC curriculum was clicked: problems to try in it
-  onUnit: async (unit) => {
-    const r = await send('getUnitPicks', { unit, k: 5 });
-    return r?.ok ? r.recs.map(x => ({ ...x, href: x.site === 'leetcode' ? problemHref(x.url, null) : x.url })) : [];
   },
   onOpenSuggestion: (rec) => { location.href = problemHref(rec.url, rec.ncUrl); },
 });
@@ -356,6 +352,7 @@ async function load() {
 // The daily set (lib/curriculum.js): your current ICPC units, a stretch, and
 // a review that clears a Due-now area. Made once a day; ✓ when solved.
 const SLOT_WORD = { learn: 'learn', stretch: 'stretch', review: 'review' };
+try { localStorage.removeItem('lcanki.icpc'); localStorage.removeItem('lcanki.mode'); } catch (e) { /* the old ICPC ring's cache */ }
 async function loadToday(swap = null) {
   const r = await send('getToday', swap ? { swap } : {});
   if (!r?.ok) {
@@ -377,13 +374,165 @@ async function loadToday(swap = null) {
     ul.appendChild(li);
   }
   for (const it of r.items) ul.appendChild(todayRow(it));
-  const doneUnits = r.units.filter(u => u.done).length;
-  const cur = r.current.map(c => {
-    const u = r.units.find(x => x.key === c.key);
-    return `${c.label} (${Math.min(u.n, 5)}/5)`;
-  });
-  $('#today-foot').textContent = `${cur.length ? `Now: ${cur.join(', ')}. ` : ''}${doneUnits} of ${r.units.length} ICPC units done.`;
+  renderSkillTree(r.units, r.current.map(c => c.key));
 }
+
+// ------------------------------------------------------------ ICPC path ----
+// The curriculum as a skill tree, left to right: every unit named, linked
+// to the unit it builds on (lib/curriculum.js skillTree). Hover one for its
+// progress and everything it needs; click it for problems to try there.
+const TOPIC_HUE = Object.fromEntries(ICPC_TOPICS.map(t => [t.key, t.hue]));
+let treeState = null;
+function renderSkillTree(units, current) {
+  const host = $('#skill-tree');
+  const byKey = Object.fromEntries(units.map(u => [u.key, u]));
+  const shape = skillTree(units);
+  const done = units.filter(u => u.done).length;
+  $('#tree-sub').textContent = `${done} of ${units.length} units done`;
+  host.textContent = '';
+  const inner = document.createElement('div');
+  inner.className = 'st-inner';
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.classList.add('st-lines');
+  inner.appendChild(svg);
+  const ROW = 32;
+  const colW = Math.max(170, Math.floor((host.clientWidth || 900) / shape.cols));
+  inner.style.width = `${colW * shape.cols}px`;
+  inner.style.height = `${shape.rows * ROW}px`;
+  const el = {};
+  for (const n of shape.nodes) {
+    const u = byKey[n.key];
+    const status = unitStatus(u, byKey, current);
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `st-node st-${status}`;
+    b.style.left = `${n.col * colW}px`;
+    b.style.top = `${n.row * ROW}px`;
+    b.style.setProperty('--hue', TOPIC_HUE[u.topic] ?? 210);
+    const dot = document.createElement('i'); dot.className = 'st-dot';
+    const name = document.createElement('span'); name.className = 'st-name'; name.textContent = u.short || u.label;
+    b.append(dot, name);
+    if (status === 'now' || status === 'open') {
+      const prog = document.createElement('span'); prog.className = 'st-prog'; prog.textContent = `${Math.min(u.n, 5)}/5`;
+      b.appendChild(prog);
+    }
+    b.addEventListener('mouseenter', () => treeHover(n.key, true));
+    b.addEventListener('mouseleave', () => treeHover(n.key, false));
+    b.addEventListener('focus', () => treeHover(n.key, true));
+    b.addEventListener('blur', () => treeHover(n.key, false));
+    b.addEventListener('click', (e) => { e.stopPropagation(); openUnitPicks(n.key); });
+    inner.appendChild(b);
+    el[n.key] = b;
+  }
+  const tip = document.createElement('div');
+  tip.className = 'st-tip';
+  tip.hidden = true;
+  inner.appendChild(tip);
+  host.appendChild(inner);
+  treeState = { byKey, shape, el, svg, tip, current, colW, ROW, inner };
+  drawTreeLines();
+}
+
+// elbow lines: out of the parent's name, down the gap between columns, into the child
+function drawTreeLines(highlight = new Set()) {
+  const { shape, el, svg, ROW, byKey, current } = treeState;
+  svg.setAttribute('width', treeState.inner.style.width);
+  svg.setAttribute('height', treeState.inner.style.height);
+  svg.textContent = '';
+  const mid = ROW / 2 - 1;
+  for (const n of shape.nodes) {
+    if (!n.parent) continue;
+    const p = el[n.parent], c = el[n.key];
+    const x0 = p.offsetLeft + p.offsetWidth + 4, y0 = p.offsetTop + mid;
+    const x2 = c.offsetLeft - 4, y2 = c.offsetTop + mid, xm = x2 - 10;
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', `M${x0},${y0} H${xm} V${y2} H${x2}`);
+    const st = unitStatus(byKey[n.key], byKey, current);
+    path.setAttribute('class', `st-line${st === 'next' || st === 'locked' ? ' faint' : ''}${highlight.has(n.key) ? ' on' : ''}`);
+    svg.appendChild(path);
+  }
+}
+
+function treeHover(key, on) {
+  if (!treeState) return;
+  const { byKey, el, tip, current } = treeState;
+  const u = byKey[key];
+  // everything it builds on, all the way back, and the lines into them
+  const need = new Set();
+  const walk = (k) => { for (const a of byKey[k]?.after || []) if (!need.has(a)) { need.add(a); walk(a); } };
+  walk(key);
+  for (const [k, b] of Object.entries(el)) b.classList.toggle('st-pre', on && need.has(k));
+  drawTreeLines(on ? new Set([key, ...need]) : new Set());
+  if (!on) { tip.hidden = true; return; }
+  const status = unitStatus(u, byKey, current);
+  const names = (ks) => ks.map(k => byKey[k]?.short || k).join(' and ');
+  const notDone = u.after.filter(k => !byKey[k]?.done);
+  tip.textContent = '';
+  const head = document.createElement('b'); head.textContent = u.label;
+  const line = document.createElement('div');
+  line.textContent = status === 'done' ? `done · ${u.n} solved cleanly`
+    : status === 'now' || status === 'open' ? `${status === 'now' ? 'working on it' : 'open'} · ${Math.min(u.n, 5)} of 5 solved, ${Math.min(u.top, 2)} of 2 in its harder half`
+    : `opens once ${names(notDone)} ${notDone.length > 1 ? 'are' : 'is'} done`;
+  const band = document.createElement('div');
+  band.className = 'st-tip-dim';
+  band.textContent = `problems rated ${u.band[0]}–${u.band[1]}${u.after.length ? ` · builds on ${names(u.after)}` : ''}`;
+  tip.append(head, line, band);
+  tip.hidden = false;
+  placeUnder(tip, el[key]);
+}
+// under the unit, or over it near the bottom, so it never scrolls the card
+function placeUnder(box, b) {
+  const { inner, ROW } = treeState;
+  const maxX = inner.offsetWidth - box.offsetWidth - 4;
+  box.style.left = `${Math.max(0, Math.min(maxX, b.offsetLeft))}px`;
+  const below = b.offsetTop + ROW;
+  box.style.top = `${below + box.offsetHeight > inner.offsetHeight ? Math.max(0, b.offsetTop - box.offsetHeight - 4) : below}px`;
+}
+
+// a unit's suggestions, in a small card under it
+let picksFor = null;
+async function openUnitPicks(key) {
+  closeUnitPicks();
+  if (!treeState) return;
+  const b = treeState.el[key];
+  const box = document.createElement('div');
+  box.className = 'st-picks';
+  const head = document.createElement('div');
+  head.className = 'st-tip-dim';
+  head.textContent = `${treeState.byKey[key].short} · try`;
+  box.appendChild(head);
+  const list = document.createElement('div');
+  list.textContent = 'finding some…';
+  box.appendChild(list);
+  treeState.inner.appendChild(box);
+  treeState.tip.hidden = true;
+  placeUnder(box, b);
+  picksFor = { key, box };
+  const r = await send('getUnitPicks', { unit: key, k: 3 });
+  if (picksFor?.key !== key) return;
+  list.textContent = '';
+  const recs = r?.ok ? r.recs : [];
+  if (!recs.length) list.textContent = 'nothing new to try here';
+  for (const x of recs) {
+    const row = document.createElement('div');
+    row.className = 'st-pick';
+    const a = document.createElement('a');
+    a.href = x.site === 'leetcode' ? problemHref(x.url, null) : x.url;
+    a.textContent = x.title;
+    const meta = document.createElement('span');
+    meta.className = 'st-tip-dim';
+    meta.textContent = ` ${x.difficulty} · ${Math.round(x.p * 100)}%`;
+    row.append(a, meta);
+    list.appendChild(row);
+  }
+  placeUnder(box, b);
+}
+function closeUnitPicks() {
+  picksFor?.box.remove();
+  picksFor = null;
+}
+document.addEventListener('click', (e) => { if (picksFor && !picksFor.box.contains(e.target)) closeUnitPicks(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeUnitPicks(); });
 
 function todayRow(it) {
   const li = document.createElement('li');
@@ -543,36 +692,12 @@ let shownKey = null;
 function writeHomeCache(home) {
   try { localStorage.setItem(HOME_CACHE, JSON.stringify(home)); } catch (e) { /* full or blocked: just slower next time */ }
 }
-// The ICPC pill swaps the graph for the curriculum's ring (its own view and
-// cache); which one you were on is remembered per browser.
-let icpcMode = false;
-try { icpcMode = localStorage.getItem('lcanki.mode') === 'icpc'; } catch (e) { /* storage blocked */ }
-const ICPC_CACHE = 'lcanki.icpc';
-function setIcpcMode(on) {
-  icpcMode = on;
-  try { if (on) localStorage.setItem('lcanki.mode', 'icpc'); else localStorage.removeItem('lcanki.mode'); } catch (e) { /* fine */ }
-}
 function paintHome(c) {
   goalState = c.goals;
   renderPills();
-  if (icpcMode) {
-    try {
-      const v = JSON.parse(localStorage.getItem(ICPC_CACHE) || 'null');
-      if (v?.ok) { v.now = Date.now(); growth.update(v); shownKey = viewKey(v); }
-    } catch (e) { /* drawn when the worker answers */ }
-    return;
-  }
   c.view.now = Date.now();                  // "recent" / "today" relative to now
   growth.update(c.view);
   shownKey = viewKey(c.view);
-}
-async function loadIcpc(my = goalsSeq) {
-  const v = await send('getIcpcView');
-  if (my !== goalsSeq || !icpcMode) return;
-  if (!v?.ok) { showBanner(`Couldn’t load the ICPC view: ${v?.error || 'no answer'}`); return; }
-  const key = viewKey(v);
-  if (key !== shownKey) { growth.update(v); shownKey = key; }
-  try { localStorage.setItem(ICPC_CACHE, JSON.stringify(v)); } catch (e) { /* fine */ }
 }
 // 1. This page's last copy, synchronously, so the graph is in the very first
 //    frame. Nothing here waits: every millisecond before the first frame is
@@ -585,7 +710,6 @@ document.documentElement.classList.add('lcanki-ready');
 // 2. The background's copy, kept current on every change: replaces it only
 //    if something changed since this page last ran (e.g. a solve).
 window.__lcankiHome?.then((c) => {
-  if (icpcMode) return;                     // the ICPC ring comes from loadIcpc
   if (!c?.goals?.ok || !c?.view?.ok || viewKey(c.view) === shownKey) return;
   paintHome(c);
   writeHomeCache({ goals: c.goals, view: c.view });
@@ -608,11 +732,6 @@ async function loadGoals() {
   if (home?.goals?.ok) { goalState = home.goals; renderPills(); }
   else showBanner(`Couldn’t load goals: ${home?.goals?.error || home?.error}`);
   loadNext(my);
-  if (icpcMode) {
-    if (home?.view?.ok) writeHomeCache({ goals: home.goals, view: home.view });
-    await loadIcpc(my);
-    return;
-  }
   if (home?.view?.ok) {
     const key = viewKey(home.view);
     if (key !== shownKey) { growth.update(home.view); shownKey = key; }
@@ -627,46 +746,22 @@ async function loadGoals() {
 function renderPills() {
   const wrap = $('#goal-pills');
   wrap.textContent = '';
-  const simple = (label, on, title, onClick) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'pill' + (on ? ' on' : '');
-    b.textContent = label;
-    b.title = title;
-    b.addEventListener('click', onClick);
-    wrap.appendChild(b);
-  };
-  simple('All practice', !icpcMode && !goalState.activeId, 'Everything you’ve solved', async () => {
-    const was = icpcMode;
-    setIcpcMode(false);
-    if (goalState.activeId) await send('setActiveGoal', { id: null });
-    else if (!was) return;
-    loadGoals();
-  });
   for (const g of goalState.goals) {
     const b = document.createElement('button');
     b.type = 'button';
-    const active = !icpcMode && g.id === goalState.activeId;
-    b.className = 'pill' + (active ? ' on' : '');
+    b.className = 'pill' + (g.id === goalState.activeId ? ' on' : '');
     const name = document.createElement('span'); name.textContent = g.name;
     const cnt = document.createElement('span'); cnt.className = 'pill-count';
     cnt.textContent = `${g.progress.done}/${g.progress.target}`;
     b.append(name, cnt);
-    b.title = active ? 'Click to edit' : 'Show this goal';
+    b.title = g.id === goalState.activeId ? 'Click to edit' : 'Show this goal';
     b.addEventListener('click', async () => {
-      if (active) { openForm(g); return; }
-      setIcpcMode(false);
+      if (g.id === goalState.activeId) { openForm(g); return; }
       await send('setActiveGoal', { id: g.id });
       loadGoals();
     });
     wrap.appendChild(b);
   }
-  simple('ICPC', icpcMode, 'The ICPC curriculum: what you’ve done, what’s next', () => {
-    if (icpcMode) return;
-    setIcpcMode(true);
-    renderPills();
-    loadIcpc(++goalsSeq);
-  });
   // No "+ set a goal" pill: the graph shows all your practice. Goals made
   // earlier still show here and can be edited or deleted from their pill.
 }
