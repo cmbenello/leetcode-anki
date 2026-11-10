@@ -432,21 +432,21 @@ function renderCoach(c, items = []) {
     a.textContent = it.title;
     const meta = document.createElement('span');
     meta.className = 'cp-meta';
-    meta.textContent = `${it.site === 'codeforces' ? `Codeforces ${it.rating}` : `LeetCode ${it.difficulty || ''}`} · ${it.coach}`;
+    meta.textContent = it.site === 'codeforces' ? `Codeforces ${it.rating}` : `LeetCode ${it.difficulty || ''}`;
     li.append(mark, a, meta);
     picks.appendChild(li);
   }
   picks.hidden = !picks.children.length;
+  // weak spots: a few words each; what it saw is on hover
   const ul = $('#coach-weak');
   ul.textContent = '';
   for (const w of c.weaknesses || []) {
     const li = document.createElement('li');
-    const b = document.createElement('b'); b.textContent = w.area;
-    const ev = document.createElement('span');
-    linkify(ev, ` · ${w.evidence}`, c.links);
-    li.append(b, ev);
+    li.textContent = w.area;
+    li.title = w.evidence;
     ul.appendChild(li);
   }
+  ul.hidden = !ul.children.length;
 }
 $('#coach-ask').addEventListener('click', async () => {
   const btn = $('#coach-ask');
@@ -485,10 +485,10 @@ function renderSkillTree(units, current) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.classList.add('st-lines');
   inner.appendChild(svg);
-  const ROW = 40;
-  const colW = Math.max(180, Math.floor((host.clientWidth || 900) / shape.cols));
-  inner.style.width = `${colW * shape.cols}px`;
+  const ROW = 36, GAP = 34;
+  renderOverview(units, current);
   inner.style.height = `${shape.rows * ROW}px`;
+  host.appendChild(inner);                  // in the page now, so names can be measured
   const el = {};
   for (const n of shape.nodes) {
     const u = byKey[n.key];
@@ -496,13 +496,13 @@ function renderSkillTree(units, current) {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = `st-node st-${status}${u.drill ? ' st-drill' : ''}`;
-    b.style.left = `${n.col * colW}px`;
     b.style.top = `${n.row * ROW}px`;
     b.style.setProperty('--hue', TOPIC_HUE[u.topic] ?? 210);
     const dot = document.createElement('i'); dot.className = 'st-dot';
     const name = document.createElement('span'); name.className = 'st-name'; name.textContent = u.short || u.label;
     b.append(dot, name);
-    if (status === 'now' || status === 'open') {
+    if (status === 'now' || status === 'open' || status === 'done') b.appendChild(progressBar(u, status));
+    if (status === 'now') {
       const need = u.need ?? 5;
       const prog = document.createElement('span'); prog.className = 'st-prog'; prog.textContent = `${Math.min(u.n, need)}/${need}`;
       b.appendChild(prog);
@@ -515,14 +515,66 @@ function renderSkillTree(units, current) {
     inner.appendChild(b);
     el[n.key] = b;
   }
+  // each column as wide as its widest unit, so a long name and its bar
+  // never run into the next column
+  const colMax = Array(shape.cols).fill(0);
+  for (const n of shape.nodes) colMax[n.col] = Math.max(colMax[n.col], el[n.key].offsetWidth);
+  const colX = [];
+  colMax.reduce((x, w, c) => { colX[c] = x; return x + w + GAP; }, 0);
+  for (const n of shape.nodes) el[n.key].style.left = `${colX[n.col]}px`;
+  inner.style.width = `${colX[shape.cols - 1] + colMax[shape.cols - 1] + 8}px`;
   const tip = document.createElement('div');
   tip.className = 'st-tip';
   tip.hidden = true;
   inner.appendChild(tip);
-  host.appendChild(inner);
   $('#legend-drill').hidden = !units.some(u => u.drill);
-  treeState = { byKey, shape, el, svg, tip, current, colW, ROW, inner };
+  treeState = { byKey, shape, el, svg, tip, current, ROW, inner };
   drawTreeLines();
+}
+
+// a unit's progress: one segment per solve it needs, filled as you go
+function progressBar(u, status) {
+  const need = u.need ?? 5;
+  const bar = document.createElement('span');
+  bar.className = 'st-bar';
+  const filled = status === 'done' ? need : Math.min(u.n, need);
+  for (let i = 0; i < need; i++) {
+    const seg = document.createElement('i');
+    if (i < filled) seg.className = 'on';
+    bar.appendChild(seg);
+  }
+  return bar;
+}
+
+// Every topic at a glance: one square per unit, filled when done, ringed
+// when you're on it, faint until it opens. Hover a square for the unit.
+function renderOverview(units, current) {
+  const host = $('#icpc-overview');
+  host.textContent = '';
+  const byKey = Object.fromEntries(units.map(u => [u.key, u]));
+  for (const t of ICPC_TOPICS) {
+    const list = units.filter(u => u.topic === t.key && !u.drill).sort((a, b) => a.band[0] - b.band[0]);
+    if (!list.length) continue;
+    const g = document.createElement('div');
+    g.className = 'ov-topic';
+    g.style.setProperty('--hue', t.hue);
+    const name = document.createElement('span');
+    name.className = 'ov-name';
+    const doneN = list.filter(u => u.done).length;
+    name.textContent = `${t.label} ${doneN}/${list.length}`;
+    const cells = document.createElement('span');
+    cells.className = 'ov-cells';
+    for (const u of list) {
+      const c = document.createElement('i');
+      const st = unitStatus(u, byKey, current);
+      c.className = `ov-${st}`;
+      const need = u.need ?? 5;
+      c.title = `${u.label}: ${st === 'done' ? 'done' : st === 'locked' ? 'later' : st === 'next' ? 'opens next' : `${Math.min(u.n, need)} of ${need}`}`;
+      cells.appendChild(c);
+    }
+    g.append(name, cells);
+    host.appendChild(g);
+  }
 }
 
 // elbow lines: out of the parent's name, down the gap between columns, into the child
@@ -683,11 +735,10 @@ function todayRow(it) {
   }
   const why = document.createElement('span');
   why.className = 'today-why';
-  why.textContent = it.coach ? `coach: ${it.coach}`
+  why.textContent = it.coach ? `coach’s pick${it.unitLabel ? ` · ${it.unitLabel}` : ''}`
     : it.slot === 'review'
       ? (it.area ? `reviews ${it.covers ?? ''} in ${it.area}`.replace('  ', ' ') : `keeps ${it.unitLabel || 'an old unit'} fresh`)
       : (it.unitLabel || '');
-  if (it.coach) why.title = it.coach;
   meta.appendChild(why);
   li.append(top, meta);
   return li;

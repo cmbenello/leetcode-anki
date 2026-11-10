@@ -21,8 +21,8 @@ test('a good plan comes through; unknown units, tags and problems are dropped, n
       { key: 'x', label: 'bad parent', parent: 'nope', cfTags: ['dp'], lcTags: [], low: 1000, high: 1400, solves: 3, why: '' },
       { key: 'y', label: 'no real tags', parent: 'impl', cfTags: ['made-up'], lcTags: [], low: 900, high: 1100, solves: 3, why: '' },
     ],
-    picks: [{ id: 'cf-1-A', slot: 'learn', why: 'transitions' }, { id: 'hallucinated-9', slot: 'learn', why: '' },
-            { id: 'cf-1-A', slot: 'learn', why: 'dupe' }, { id: 'cf-2-B', slot: 'weird', why: '' }],
+    picks: [{ id: 'cf-1-A', slot: 'learn' }, { id: 'hallucinated-9', slot: 'learn' },
+            { id: 'cf-1-A', slot: 'learn' }, { id: 'cf-2-B', slot: 'weird' }],
   }, known);
   assert.equal(v.note, 'You rush DP transitions. Slow down.');
   assert.deepEqual(v.need, { dp1: 10, impl: 3 }, 'clamped to 3–10, unknown unit dropped');
@@ -34,7 +34,7 @@ test('a good plan comes through; unknown units, tags and problems are dropped, n
   assert.equal(d.need, 6, 'drills are short');
   assert.deepEqual(d.after, ['dp1']);
   assert.deepEqual(v.focus, ['dp1', 'drill-dp-states'], 'a drill it made can be the focus');
-  assert.deepEqual(v.picks.map(p => [p.id, p.slot]), [['cf-1-A', 'learn'], ['cf-2-B', 'learn']], 'only shortlist ids, no repeats');
+  assert.deepEqual(v.picks, [{ id: 'cf-1-A', slot: 'learn' }, { id: 'cf-2-B', slot: 'learn' }], 'only shortlist ids, no repeats, nothing said about them');
 });
 
 test('a drill keeps its start date across plans, so only solves since it was added count', () => {
@@ -67,7 +67,7 @@ test('what goes to Claude: progress, attempts and a shortlist, nothing personal'
   const input = coachInput({ state, attempts: [{ title: 'Two Sum', site: 'leetcode', difficulty: 'Easy', rating: 950, tags: ['array'],
     correct: 1, fails: 1, failedRuns: 2, seconds: 600, felt: 3, t: NOW - 864e5 }],
     candidates: [{ id: 'cf-1-A', title: 'A', site: 'codeforces', rating: 1000, tags: ['implementation'], unit: 'impl', p: 0.654 }], n: 4, now: NOW });
-  assert.equal(input.units.length, 23);
+  assert.equal(input.units.length, 53);
   assert.equal(input.units[0].status, 'now');
   assert.deepEqual(input.recentAttempts[0], { problem: 'Two Sum', site: 'leetcode', rating: 950, difficulty: 'Easy', tags: ['array'], solved: true,
     wrongSubmissions: 1, failedRuns: 2, minutes: 10, felt: 3, peekedEditorial: false, hints: 0, daysAgo: 1 });
@@ -79,9 +79,9 @@ test('what goes to Claude: progress, attempts and a shortlist, nothing personal'
 test('the message for the helper: the coach prompt, the plan schema, the summary as JSON', () => {
   const m = coachMessage({ x: 1 });
   assert.equal(m.type, 'coach');
-  assert.equal(m.model, 'sonnet', 'Sonnet unless Options says otherwise');
-  assert.equal(coachMessage({}, 'opus').model, 'opus');
-  assert.equal(coachMessage({}, 'fable').model, 'sonnet', 'only the models Options offers');
+  assert.equal(m.model, 'opus', 'Opus unless Options says otherwise');
+  assert.equal(coachMessage({}, 'sonnet').model, 'sonnet');
+  assert.equal(coachMessage({}, 'fable').model, 'opus', 'only the models Options offers');
   assert.equal(m.system, COACH_SYSTEM);
   assert.equal(m.schema, PLAN_SCHEMA);
   assert.ok(m.prompt.endsWith('{"x":1}'));
@@ -96,6 +96,11 @@ test('long text is cut at sentences and words, never mid-word; drill names fit t
   assert.equal(shortLabel('First-try accepted: careful implementation'), 'First-try accepted');
   assert.equal(shortLabel('Backtracking and bitmask overlap'), 'Backtracking and bitmask…');
   assert.equal(shortLabel('reading input'), 'reading input');
+});
+
+test('no spoilers: picks carry no description, and the coach is told never to hint at them', () => {
+  assert.deepEqual(Object.keys(PLAN_SCHEMA.properties.picks.items.properties).sort(), ['id', 'slot']);
+  assert.match(COACH_SYSTEM, /Never describe, summarise or hint at what an assigned/);
 });
 
 test('helper problems read as what to do about them', () => {

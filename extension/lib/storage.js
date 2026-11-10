@@ -43,9 +43,9 @@ const DEFAULT_SETTINGS = {
   // the ICPC curriculum counts solves from this day on (ms; set the first time it's shown)
   icpcSince: null,
   // the ICPC coach (runs your claude CLI through native/install.sh's helper): an off switch,
-  // and which Claude it asks: 'sonnet' | 'opus' | 'haiku'
+  // and which Claude it asks: 'opus' | 'sonnet' | 'haiku'
   coachEnabled: true,
-  coachModel: 'sonnet',
+  coachModel: 'opus',
 
   // Daily reminder
   dailyReminderEnabled: false,

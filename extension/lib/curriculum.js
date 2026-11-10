@@ -43,40 +43,75 @@ export const ICPC_TOPICS = [
   { key: 'graphs',   label: 'graphs', hue: 200 },
 ];
 
-const U = (key, label, topic, band, cf, lc, after = []) => ({ key, label, short: SHORT[key] || label, topic, band, cf, lc, after });
-// shorter names for the skill tree
-const SHORT = {
-  impl: 'implementation', sorting: 'sorting & greedy', prefix: 'prefix sums', numtheory: 'number theory',
-  bits: 'bits & brute force', bsearch: 'binary search', bfsdfs: 'BFS & DFS', dp1: 'DP basics', constructive: 'constructive',
-  trees: 'trees', dsu: 'DSU & MST', shortest: 'shortest paths', combin: 'combinatorics', strings: 'hashing & KMP',
-  games: 'games', dp2: 'DP: knapsack, bitmask', rangeq: 'range queries', geometry: 'geometry', treedp: 'LCA & tree DP',
-  dsadv: 'advanced DS', flows: 'flows & matching', suffix: 'suffix structures', dnc: 'D&C, FFT',
-};
+// U(key, short name for the tree, full name, topic, rating band, Codeforces
+// tags (any), LeetCode tags (any), builds on, extra). extra.cfAll: tags a
+// Codeforces problem must ALL have (bitmask DP = bitmasks + dp), for
+// techniques Codeforces has no tag of their own for.
+const U = (key, short, label, topic, band, cf, lc, after = [], extra = {}) => ({ key, short, label, topic, band, cf, lc, after, ...extra });
 
+// 53 units, roughly the ICPC syllabus from the basics up to flows, FFT and
+// advanced data structures. Each one has problems behind it on at least one
+// site; a technique with no tag anywhere (Mo's algorithm, convex hull trick
+// alone) is folded into the closest unit that has one. Every unit comes
+// after the units it builds on (tests/curriculum.test.js checks).
 export const UNITS = [
-  U('impl', 'implementation', 'basics', [800, 1200], ['implementation', 'brute force'], ['simulation', 'enumeration']),
-  U('sorting', 'sorting & greedy', 'greedy', [1000, 1400], ['greedy', 'sortings'], ['greedy', 'sorting'], ['impl']),
-  U('prefix', 'prefix sums & two pointers', 'search', [1100, 1500], ['two pointers'], ['prefix-sum', 'two-pointers', 'sliding-window'], ['impl']),
-  U('numtheory', 'number theory', 'math', [1200, 1700], ['number theory'], ['number-theory'], ['impl']),
-  U('bits', 'bits & brute force', 'basics', [1200, 1600], ['bitmasks', 'brute force'], ['bit-manipulation', 'bitmask', 'enumeration'], ['impl']),
-  U('bsearch', 'binary search', 'search', [1200, 1600], ['binary search'], ['binary-search'], ['sorting', 'prefix']),
-  U('bfsdfs', 'BFS & DFS', 'graphs', [1300, 1700], ['dfs and similar', 'graphs'], ['breadth-first-search', 'depth-first-search', 'graph'], ['impl']),
-  U('dp1', 'DP basics', 'dp', [1300, 1700], ['dp'], ['dynamic-programming', 'memoization'], ['prefix']),
-  U('constructive', 'constructive', 'greedy', [1300, 1800], ['constructive algorithms'], [], ['sorting']),
-  U('trees', 'trees', 'trees', [1400, 1800], ['trees'], ['tree', 'binary-tree'], ['bfsdfs']),
-  U('dsu', 'DSU & spanning trees', 'graphs', [1500, 1900], ['dsu'], ['union-find', 'minimum-spanning-tree'], ['bfsdfs']),
-  U('shortest', 'shortest paths', 'graphs', [1600, 2000], ['shortest paths'], ['shortest-path'], ['bfsdfs']),
-  U('combin', 'combinatorics & probability', 'math', [1600, 2000], ['combinatorics', 'probabilities'], ['combinatorics', 'probability-and-statistics'], ['numtheory']),
-  U('strings', 'hashing, KMP & Z', 'strings', [1600, 2100], ['strings', 'hashing'], ['string-matching', 'rolling-hash', 'hash-function'], ['prefix']),
-  U('games', 'games', 'math', [1600, 2100], ['games'], ['game-theory'], ['dp1']),
-  U('dp2', 'DP: knapsack, bitmask, intervals', 'dp', [1700, 2100], ['dp'], ['bitmask', 'knapsack-problem', 'dynamic-programming'], ['dp1', 'bits']),
-  U('rangeq', 'range queries (BIT, segment tree)', 'ds', [1700, 2100], ['data structures'], ['segment-tree', 'binary-indexed-tree'], ['bsearch', 'prefix']),
-  U('geometry', 'geometry', 'geometry', [1800, 2300], ['geometry'], ['geometry'], ['numtheory']),
-  U('treedp', 'LCA, lifting & tree DP', 'trees', [1900, 2300], ['trees'], ['lowest-common-ancestor', 'binary-lifting', 'dp-on-trees'], ['trees', 'dp1']),
-  U('dsadv', 'advanced data structures', 'ds', [2000, 2400], ['data structures'], ['segment-tree', 'ordered-set'], ['rangeq']),
-  U('flows', 'flows & matching', 'graphs', [2000, 2500], ['flows', 'graph matchings'], [], ['shortest']),
-  U('suffix', 'suffix structures', 'strings', [2100, 2600], ['string suffix structures'], ['suffix-array'], ['strings']),
-  U('dnc', 'divide & conquer, FFT', 'math', [2100, 2600], ['divide and conquer', 'fft', 'meet-in-the-middle'], ['divide-and-conquer'], ['combin', 'dp2']),
+  // the basics
+  U('impl', 'implementation', 'implementation', 'basics', [800, 1200], ['implementation'], ['simulation']),
+  U('complete', 'complete search', 'complete search (brute force)', 'basics', [900, 1400], ['brute force'], ['enumeration', 'brute-force-search'], ['impl']),
+  U('sorting', 'sorting', 'sorting', 'greedy', [900, 1300], ['sortings'], ['sorting', 'counting-sort'], ['impl']),
+  U('modmath', 'math basics', 'math basics: gcd, modular arithmetic', 'math', [900, 1400], ['math'], ['math', 'greatest-common-divisor', 'euclidean-algorithm'], ['impl']),
+  U('strbasics', 'strings', 'string processing', 'strings', [900, 1400], ['strings'], ['string'], ['impl']),
+  U('stacks', 'stacks & queues', 'stacks, queues & monotonic stacks', 'ds', [1000, 1500], [], ['stack', 'queue', 'monotonic-stack', 'monotonic-queue', 'bracket-sequences'], ['impl']),
+  U('prefix', 'prefix sums', 'prefix sums & difference arrays', 'search', [1100, 1500], [], ['prefix-sum'], ['impl']),
+  U('bits', 'bit manipulation', 'bit manipulation', 'basics', [1100, 1600], ['bitmasks'], ['bit-manipulation'], ['impl']),
+  U('bfsdfs', 'BFS & DFS', 'BFS & DFS, flood fill', 'graphs', [1200, 1600], ['dfs and similar', 'graphs'], ['breadth-first-search', 'depth-first-search', 'graph'], ['impl']),
+  U('greedy', 'greedy', 'greedy', 'greedy', [1000, 1500], ['greedy'], ['greedy'], ['sorting']),
+  U('recursion', 'backtracking', 'recursion & backtracking', 'basics', [1100, 1600], [], ['backtracking', 'recursion'], ['complete'], { cfAll: ['brute force', 'dfs and similar'] }),
+  U('twoptr', 'two pointers', 'two pointers & sliding window', 'search', [1100, 1600], ['two pointers'], ['two-pointers', 'sliding-window'], ['sorting']),
+  U('bsearch', 'binary search', 'binary search (and on the answer)', 'search', [1200, 1700], ['binary search'], ['binary-search'], ['sorting']),
+  U('heaps', 'heaps & sets', 'heaps & ordered sets', 'ds', [1200, 1700], ['data structures'], ['heap-priority-queue', 'ordered-set'], ['sorting']),
+  U('numtheory', 'primes & divisors', 'number theory: primes, divisors, sieves', 'math', [1200, 1700], ['number theory'], ['number-theory', 'prime-factorization', 'sieve-theory', 'primality-test', 'prime-number-sieve'], ['modmath']),
+  U('constructive', 'constructive', 'constructive', 'greedy', [1300, 1800], ['constructive algorithms'], [], ['greedy']),
+  // the core
+  U('dp1', 'DP basics', 'dynamic programming basics', 'dp', [1300, 1700], ['dp'], ['dynamic-programming', 'memoization'], ['prefix', 'complete']),
+  U('trees', 'trees', 'trees: traversal, diameter, subtrees', 'trees', [1300, 1800], ['trees'], ['tree', 'binary-tree'], ['bfsdfs']),
+  U('topo', 'topological sort', 'topological sort & DAGs', 'graphs', [1400, 1900], [], ['topological-sort', 'directed-acyclic-graph'], ['bfsdfs'], { cfAll: ['graphs', 'dp'] }),
+  U('shortest', 'shortest paths', 'shortest paths: Dijkstra, Bellman-Ford, Floyd', 'graphs', [1500, 2000], ['shortest paths'], ['shortest-path', 'dijkstra', '0-1-bfs', 'bellman-ford-algorithm', 'floyd-warshall-algorithm'], ['bfsdfs']),
+  U('dsu', 'DSU', 'disjoint set union', 'graphs', [1500, 1900], ['dsu'], ['union-find'], ['bfsdfs']),
+  U('knapsack', 'knapsack', 'knapsack & subset DP', 'dp', [1500, 1900], ['dp'], ['knapsack-problem', '0-1-knapsack', 'complete-knapsack'], ['dp1']),
+  U('seqdp', 'LIS & LCS', 'sequence DP: LIS, LCS, edit distance', 'dp', [1500, 2000], ['dp'], ['longest-increasing-subsequence', 'longest-common-subsequence'], ['dp1']),
+  U('trie', 'tries', 'tries & Aho-Corasick', 'strings', [1500, 2100], [], ['trie', 'aho-corasick-algorithm'], ['strbasics'], { cfAll: ['strings', 'data structures'] }),
+  U('interactive', 'interactive', 'interactive problems', 'search', [1500, 2200], ['interactive'], ['interactive'], ['bsearch']),
+  U('geometry', 'geometry', 'geometry basics: vectors, cross products', 'geometry', [1500, 2000], ['geometry'], ['geometry', 'polygons'], ['modmath']),
+  U('bipartite', 'bipartite graphs', 'bipartite graphs & colouring', 'graphs', [1600, 2100], [], ['bipartite-graph', 'graph-coloring'], ['bfsdfs']),
+  U('fenwick', 'Fenwick tree', 'Fenwick tree (BIT)', 'ds', [1600, 2000], [], ['binary-indexed-tree'], ['prefix', 'bsearch']),
+  U('combin', 'combinatorics', 'combinatorics & modular inverses', 'math', [1600, 2100], ['combinatorics'], ['combinatorics', 'fermats-little-theorem', 'inclusion-exclusion-principle'], ['numtheory']),
+  U('games', 'game theory', 'game theory: Nim, Sprague-Grundy', 'math', [1600, 2200], ['games'], ['game-theory', 'nim-game', 'sprague-grundy-theorem', 'minimax-algorithm', 'impartial-game'], ['dp1']),
+  U('hashing', 'string hashing', 'string hashing', 'strings', [1600, 2100], ['hashing'], ['rolling-hash', 'hash-function'], ['strbasics', 'prefix']),
+  U('mst', 'spanning trees', 'minimum spanning trees', 'graphs', [1700, 2100], [], ['minimum-spanning-tree', 'prims-algorithm', 'kruskals-algorithm'], ['dsu'], { cfAll: ['dsu', 'graphs'] }),
+  U('treedp', 'tree DP', 'DP on trees', 'trees', [1700, 2200], [], ['dp-on-trees'], ['trees', 'dp1'], { cfAll: ['trees', 'dp'] }),
+  U('kmp', 'KMP & Z', 'KMP, prefix function & Z-function', 'strings', [1700, 2200], ['strings'], ['string-matching', 'knuth-morris-pratt-algorithm', 'z-algorithm'], ['hashing']),
+  // the harder core
+  U('segtree', 'segment tree', 'segment trees', 'ds', [1800, 2200], ['data structures'], ['segment-tree'], ['fenwick']),
+  U('dp2', 'bitmask DP', 'bitmask DP', 'dp', [1800, 2300], [], ['bitmask'], ['dp1', 'bits'], { cfAll: ['bitmasks', 'dp'] }),
+  U('lca', 'LCA', 'LCA & binary lifting', 'trees', [1800, 2300], ['trees'], ['lowest-common-ancestor', 'binary-lifting'], ['trees']),
+  U('probdp', 'expected value', 'probability & expected value', 'math', [1800, 2300], ['probabilities'], ['probability-and-statistics'], ['combin', 'dp1']),
+  U('ternary', 'ternary search', 'ternary search', 'search', [1800, 2300], ['ternary search'], ['ternary-search'], ['bsearch']),
+  U('meetmid', 'meet in the middle', 'meet in the middle', 'basics', [1800, 2400], ['meet-in-the-middle'], ['meet-in-the-middle'], ['complete', 'bits']),
+  U('dnc', 'divide & conquer', 'divide & conquer', 'search', [1800, 2300], ['divide and conquer'], ['divide-and-conquer', 'merge-sort'], ['recursion', 'bsearch']),
+  U('matrix', 'matrix power', 'matrix exponentiation & linear algebra', 'math', [1900, 2400], ['matrices'], ['linear-algebra'], ['combin']),
+  U('scc', 'SCC & bridges', 'SCCs, 2-SAT, bridges & Euler paths', 'graphs', [2000, 2500], ['2-sat'], ['strongly-connected-component', 'tarjans-scc-algorithm', 'kosarajus-algorithm', 'biconnected-component', 'bridge-graph', 'articulation-point', 'eulerian-circuit', 'eulerian-path'], ['topo']),
+  U('flows', 'flows & matching', 'max flow, min cut & matching', 'graphs', [2000, 2600], ['flows', 'graph matchings'], ['flow-network', 'matching-graph', 'minimum-cost-flow', 'maximum-flow'], ['shortest', 'bipartite']),
+  U('crt', 'advanced number theory', 'CRT, extended Euclid, totient', 'math', [2000, 2600], ['chinese remainder theorem'], ['extended-euclidean-algorithm', 'eulers-totient-function', 'bezouts-lemma'], ['numtheory']),
+  U('sqrt', 'sqrt decomposition', 'sqrt decomposition & offline queries', 'ds', [2000, 2500], [], ['sqrt-decomposition'], ['segtree'], { cfAll: ['data structures', 'brute force'] }),
+  U('geo2', 'convex hull & sweep', 'convex hull & sweep line', 'geometry', [2000, 2600], ['geometry'], ['convex-hull', 'sweep-line', 'nearest-pair-of-points'], ['geometry']),
+  U('lazy', 'lazy propagation', 'lazy propagation & segment tree tricks', 'ds', [2100, 2600], ['data structures'], ['segment-tree'], ['segtree']),
+  U('suffix', 'suffix structures', 'suffix arrays & automata', 'strings', [2100, 2700], ['string suffix structures'], ['suffix-array', 'suffix-automaton', 'suffix-tree'], ['kmp']),
+  // the top end
+  U('treeadv', 'HLD & centroid', 'heavy-light, centroid decomposition, small-to-large', 'trees', [2200, 2800], [], [], ['lca', 'segtree'], { cfAll: ['trees', 'data structures'] }),
+  U('dpopt', 'DP optimisations', 'DP optimisations: convex hull trick, D&C, Knuth', 'dp', [2200, 2800], [], ['li-chao-tree'], ['seqdp', 'segtree'], { cfAll: ['dp', 'data structures'] }),
+  U('fft', 'FFT', 'FFT & convolutions', 'math', [2300, 2900], ['fft'], [], ['combin']),
+  U('dsadv', 'advanced DS', 'treaps, persistence & other advanced structures', 'ds', [2300, 2900], ['data structures'], ['treap', 'persistent-data-structure', 'splay-tree'], ['lazy']),
 ];
 export const UNIT_BY_KEY = Object.fromEntries(UNITS.map(u => [u.key, u]));
 
@@ -96,7 +131,11 @@ export function lcRating(item) {
 export function inUnit(unit, p) {
   if (p.rating == null) return false;
   if (p.rating < unit.band[0] - BAND_SLACK.below || p.rating > unit.band[1] + BAND_SLACK.above) return false;
-  if (p.site === 'codeforces') return (p.cfTags || []).some(t => unit.cf.includes(t));
+  if (p.site === 'codeforces') {
+    const tags = p.cfTags || [];
+    if (unit.cfAll && !unit.cfAll.every(t => tags.includes(t))) return false;
+    return unit.cf.length ? tags.some(t => unit.cf.includes(t)) : !!unit.cfAll;
+  }
   return (p.lcTags || []).some(t => unit.lc.includes(t));
 }
 

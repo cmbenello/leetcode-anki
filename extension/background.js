@@ -1312,7 +1312,8 @@ async function pingHelper() {
   await chrome.storage.local.set({ [HELPER_KEY]: st });
   return st;
 }
-const planOpts = (plan) => (plan ? { drills: plan.drills || [], need: plan.need || {}, focus: plan.focus || [] } : {});
+// (a drill whose unit no longer exists, after the curriculum changed, is dropped)
+const planOpts = (plan) => (plan ? { drills: (plan.drills || []).filter(d => UNIT_BY_KEY[d.after?.[0]]), need: plan.need || {}, focus: plan.focus || [] } : {});
 
 // today's set with the coach's picks in front: they replace the rule-picked
 // items one for one, and the rule picks fill whatever it didn't cover
@@ -1325,7 +1326,7 @@ function withCoachPicks(items, plan, ls, n, now, keep = []) {
     const p = curriculumItem(pk.id, ls.cat, ls.cf);
     if (!p) continue;
     const unit = [...(plan.drills || []), ...Object.values(UNIT_BY_KEY)].find(u => inUnit(u, p))?.key ?? null;
-    picked.push({ ...p, slot: pk.slot, unit, p: predictItem(ls.st, p, now), coach: pk.why });
+    picked.push({ ...p, slot: pk.slot, unit, p: predictItem(ls.st, p, now), coach: true });
   }
   // each pick takes the place of a rule pick of the same kind, so the set
   // keeps its shape (the stretch and the backlog review stay unless replaced)

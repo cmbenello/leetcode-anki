@@ -11,7 +11,8 @@
 //   need     per-unit solve targets, raised where you're shaky (3–10)
 //   drills   up to 3 short extra branches on the tree for a weakness it can
 //            point to in your attempts ("DP: state design", off DP basics)
-//   picks    today's problems, chosen from the shortlist, each with a reason
+//   picks    today's problems, chosen from the shortlist (no hints about them:
+//            the student hasn't read them yet)
 //   note     a few sentences on what it sees and what to do next
 // Unknown units, tags or problems are dropped, numbers are clamped, and the
 // extension falls back to its own rules whenever there's no plan.
@@ -20,7 +21,7 @@
 // small local helper (native/coach-host.mjs, registered with Chrome by
 // native/install.sh), which runs `claude -p` with every tool off and the
 // plan's JSON schema, and passes the answer back. No API key; it uses
-// whatever account the claude CLI is logged in with (Sonnet unless Options
+// whatever account the claude CLI is logged in with (Opus unless Options
 // says otherwise).
 // Pure: the native messaging lives in background.js.
 
@@ -36,12 +37,13 @@ export const COACH_SYSTEM = `You coach one student preparing for the ICPC. They 
 You get their curriculum progress, their recent attempts, the predictor's ability per concept, your previous plan, and a shortlist of problems you may assign. Return a plan in the given JSON shape.
 
 How to coach:
-- Read the attempts for evidence: wrong submissions and failed runs before Accepted, long times, problems that felt hard, editorial peeks, problems given up on. A weakness needs at least two attempts showing it; its area is a few words and its evidence one line (at most 20 words) naming those problems.
+- Read the attempts for evidence: wrong submissions and failed runs before Accepted, long times, problems that felt hard, editorial peeks, problems given up on. A weakness needs at least two attempts showing it; its area is two to four words and its evidence one line (at most 15 words) naming those past problems. At most three weaknesses.
 - focus: one or two keys (units or your drills) to work on now. Prefer finishing a unit they're close on, and don't let them skip a weak foundation that later units build on.
 - need: raise a unit's solve target (up to 10) where they pass but shakily, lower it (down to 3) where they're clearly strong. Leave units alone otherwise; the default is 5.
 - drills: at most three short extra branches for a specific, evidenced weakness, hanging off the unit it belongs to, with the Codeforces and/or LeetCode tags and a rating range that target it. Its label is 2-4 words (it's shown on a tree), its why one sentence. Keep a previous drill (same key) while it's still needed; drop it once it's done or no longer relevant.
-- picks: exactly the number of problems asked for, only ids from the shortlist. Mostly "learn" (around a 60-70% predicted chance), one "stretch" (harder, around 40%) when four or more are asked for, and use "review" only for a problem that revisits a weakness. Each "why" says in one short sentence what that problem trains.
-- note: at most 60 words, two or three plain sentences to the student: what you see in their recent work and what to do next. Be specific (problems, numbers), honest about what's weak, and practical about ICPC: first-try correctness, implementation speed, reading the whole statement, edge cases.
+- picks: exactly the number of problems asked for, only ids from the shortlist. Mostly "learn" (around a 60-70% predicted chance), one "stretch" (harder, around 40%) when four or more are asked for, and use "review" only for a problem that revisits a weakness.
+- Never describe, summarise or hint at what an assigned (shortlist) problem asks or how to solve it: the student hasn't read it yet, and any hint spoils it. Talk about their past attempts, not upcoming problems.
+- note: at most 35 words, one or two plain sentences to the student: the one thing to fix and what to do next. Be specific about their past attempts and practical about ICPC (first-try correctness, speed, reading the whole statement, edge cases).
 - Stay consistent with your previous plan unless the new attempts give a reason to change it.`;
 
 // The plan's shape. Structured outputs can't express numeric bounds, so
@@ -77,8 +79,8 @@ export const PLAN_SCHEMA = {
     },
     picks: {
       type: 'array',
-      items: { type: 'object', additionalProperties: false, required: ['id', 'slot', 'why'],
-               properties: { id: { type: 'string' }, slot: { type: 'string', enum: ['learn', 'stretch', 'review'] }, why: { type: 'string' } } },
+      items: { type: 'object', additionalProperties: false, required: ['id', 'slot'],
+               properties: { id: { type: 'string' }, slot: { type: 'string', enum: ['learn', 'stretch', 'review'] } } },
     },
   },
 };
@@ -175,21 +177,21 @@ export function validatePlan(raw, { cfTags = new Set(), lcTags = new Set(), cand
   const picks = [];
   for (const x of raw.picks || []) {
     if (!candidateIds.has(x?.id) || picks.some(p => p.id === x.id)) continue;
-    picks.push({ id: x.id, slot: ['learn', 'stretch', 'review'].includes(x.slot) ? x.slot : 'learn', why: clipSentences(x.why, 160) });
+    picks.push({ id: x.id, slot: ['learn', 'stretch', 'review'].includes(x.slot) ? x.slot : 'learn' });
     if (picks.length >= n) break;
   }
   return {
-    note: clipSentences(raw.note, 600),
+    note: clipSentences(raw.note, 300),
     weaknesses: (raw.weaknesses || []).slice(0, 3).map(w => ({ area: clipWords(w?.area, 60), evidence: clipWords(w?.evidence, 180) })).filter(w => w.area),
     focus: (raw.focus || []).filter(valid).slice(0, 2),
     need, needList, drills, picks, at: now,
   };
 }
 
-// Which Claude runs the coach (the claude CLI's --model). Sonnet by default:
-// quick, and light on your Claude Code usage; Options can pick another.
-export const COACH_MODELS = ['sonnet', 'opus', 'haiku'];
-export const DEFAULT_COACH_MODEL = 'sonnet';
+// Which Claude runs the coach (the claude CLI's --model). Opus by default;
+// Options can pick Sonnet or Haiku for lighter usage.
+export const COACH_MODELS = ['opus', 'sonnet', 'haiku'];
+export const DEFAULT_COACH_MODEL = 'opus';
 export const coachModelOf = (m) => (COACH_MODELS.includes(m) ? m : DEFAULT_COACH_MODEL);
 
 /** The message for the local helper: it runs claude with this system prompt, prompt, schema and model. */

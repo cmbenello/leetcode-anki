@@ -342,7 +342,7 @@ test('ICPC coach: through the claude CLI helper, the plan sets the focus, adds a
         note: 'Start with implementation; read every statement to the end.', weaknesses: [],
         focus: ['impl'], need: [{ unit: 'impl', solves: 6, why: 'build speed first' }],
         drills: [{ key: 'io', label: 'fast input & output', parent: 'impl', cfTags: ['implementation'], lcTags: [], low: 800, high: 1100, solves: 2, why: 'ICPC I/O' }],
-        picks: [{ id: ids[0], slot: 'learn', why: 'warm-up' }, { id: ids[1], slot: 'learn', why: 'loops' }, { id: 'made-up-id', slot: 'learn', why: 'x' }],
+        picks: [{ id: ids[0], slot: 'learn' }, { id: ids[1], slot: 'learn' }, { id: 'made-up-id', slot: 'learn' }],
       } };
     };
     const c = await send({ kind: 'coachRefresh' });
@@ -350,7 +350,7 @@ test('ICPC coach: through the claude CLI helper, the plan sets the focus, adds a
     assert.equal(calls, 1);
     assert.equal(msg.type, 'coach');
     assert.ok(msg.schema && msg.system, 'the plan schema and the coach prompt go to claude');
-    assert.equal(msg.model, 'sonnet', 'Sonnet by default');
+    assert.equal(msg.model, 'opus', 'Opus by default');
     r = await send({ kind: 'getToday' });
     assert.ok(r.coach.on && r.coach.note.startsWith('Start with implementation'));
     assert.equal(r.coach.model, 'claude-fable-5-2');
@@ -358,7 +358,8 @@ test('ICPC coach: through the claude CLI helper, the plan sets the focus, adds a
     const drill = r.units.find(u => u.drill);
     assert.ok(drill && drill.key === 'drill-io' && drill.after[0] === 'impl', 'the drill hangs off implementation');
     const coached = r.items.filter(x => x.coach);
-    assert.deepEqual(coached.map(x => x.coach), ['warm-up', 'loops'], 'its picks lead today; the made-up id is dropped');
+    assert.equal(coached.length, 2, 'its picks lead today; the made-up id is dropped');
+    assert.ok(coached.every(x => x.coach === true && !('why' in x)), 'no description of the problem (a spoiler)');
     for (const x of coached) assert.equal(r.coach.links[x.title], x.url, 'names it mentions can link to the problem');
     assert.deepEqual(r.items.map(x => x.slot), ['learn', 'learn', 'learn', 'stretch'], 'the set keeps its shape (no backlog here, so no review)');
     await send({ kind: 'getToday' });

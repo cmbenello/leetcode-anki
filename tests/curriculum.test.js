@@ -33,12 +33,13 @@ test('a unit is done after NEED clean solves with two in its upper half; what bu
   const u = (k) => s.units.find(x => x.key === k);
   assert.equal(u('impl').n, NEED);
   assert.equal(u('impl').done, false, 'all at the easy end');
-  solves = solves.concat([{ ...cf('h1', 1100, ['implementation']), t: 9 }, { ...cf('h2', 1150, ['brute force']), t: 10 }]);
+  solves = solves.concat([{ ...cf('h1', 1100, ['implementation']), t: 9 }, { ...cf('h2', 1150, ['implementation']), t: 10 }]);
   s = curriculumState(solves);
   assert.equal(u('impl').done, true);
-  assert.ok(u('sorting').open && u('prefix').open && u('bfsdfs').open);
-  assert.ok(!u('bsearch').open, 'needs sorting and prefix done first');
-  assert.deepEqual(s.current, ['sorting', 'prefix']);
+  assert.ok(u('sorting').open && u('prefix').open && u('bfsdfs').open && u('complete').open);
+  assert.ok(!u('bsearch').open, 'needs sorting done first');
+  assert.ok(!u('dp1').open, 'needs prefix sums and complete search');
+  assert.deepEqual(s.current, ['complete', 'sorting'], 'earliest open units in curriculum order');
 });
 
 test('nothing solved: the root is open and current', () => {
@@ -77,9 +78,24 @@ test('skill tree: a tree read left to right, every unit placed once, each next t
     assert.ok(at[n.parent].row <= n.row, `${n.key} is level with or below ${n.parent}`);
     assert.deepEqual([n.parent, ...n.also].sort(), [...UNIT_BY_KEY[n.key].after].sort());
   }
-  assert.equal(at.dnc.parent, 'dp2', 'hangs off its deepest prerequisite');
-  assert.deepEqual(at.dnc.also, ['combin']);
-  assert.deepEqual(['impl', 'sorting', 'bsearch', 'rangeq', 'dsadv'].map(k => at[k].row), [0, 0, 0, 0, 0], 'the longest chain runs straight across');
+  assert.equal(at.treeadv.parent, 'segtree', 'hangs off its deepest prerequisite');
+  assert.deepEqual(at.treeadv.also, ['lca']);
+  assert.deepEqual(['impl', 'sorting', 'bsearch', 'fenwick', 'segtree', 'lazy', 'dsadv'].map(k => at[k].row), [0, 0, 0, 0, 0, 0, 0], 'the longest chain runs straight across');
+});
+
+test('the fuller syllabus: 50+ units, every topic covered, every unit has problems on some site', () => {
+  assert.ok(UNITS.length >= 50, `${UNITS.length} units`);
+  const topics = new Set(UNITS.map(u => u.topic));
+  for (const t of ICPC_TOPICS) assert.ok(topics.has(t.key), `${t.key} has units`);
+  for (const u of UNITS) assert.ok(u.cf.length || u.lc.length || u.cfAll, `${u.key} has a way to find problems`);
+  assert.equal(new Set(UNITS.map(u => u.key)).size, UNITS.length, 'keys are unique');
+});
+
+test('a technique Codeforces has no tag for: all of its tags must be there (bitmask DP = bitmasks + dp)', () => {
+  const dp2 = UNIT_BY_KEY.dp2;
+  assert.ok(inUnit(dp2, cf('a', 2000, ['bitmasks', 'dp', 'greedy'])));
+  assert.ok(!inUnit(dp2, cf('b', 2000, ['dp'])), 'plain DP is not bitmask DP');
+  assert.ok(inUnit(dp2, lc('c', 'Hard', 40, ['bitmask', 'dynamic-programming'])));
 });
 
 test('unit status: done, now, open, next, locked', () => {
