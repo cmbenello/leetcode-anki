@@ -42,6 +42,9 @@ const DEFAULT_SETTINGS = {
   dailyCount: 4,
   // the ICPC curriculum counts solves from this day on (ms; set the first time it's shown)
   icpcSince: null,
+  // the ICPC coach: your Claude API key (stays in this browser) and an off switch
+  anthropicApiKey: '',
+  coachEnabled: true,
 
   // Daily reminder
   dailyReminderEnabled: false,

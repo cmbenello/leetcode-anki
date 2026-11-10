@@ -147,7 +147,7 @@ $('#export').addEventListener('click', async () => {
   const data = {
     cards: await getCards(),
     stats: await getStats(),
-    settings: await getSettings(),
+    settings: { ...(await getSettings()), anthropicApiKey: undefined },   // never put the Claude key in an export
     exportedAt: new Date().toISOString(),
   };
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -253,6 +253,28 @@ async function refreshCf() {
     refreshCf();
   });
   refreshCf();
+})();
+
+// ---------- ICPC coach ----------
+(async () => {
+  const st = await getSettings();
+  $('#coach-key').value = st.anthropicApiKey || '';
+  $('#coach-on').checked = st.coachEnabled !== false;
+  const show = (t) => { $('#coach-status').textContent = t; };
+  show(st.anthropicApiKey ? (st.coachEnabled === false ? 'Coach is off.' : 'Coach is on.') : 'No key: the curriculum runs on its own rules.');
+  $('#coach-on').addEventListener('change', async () => {
+    await setSettings({ coachEnabled: $('#coach-on').checked });
+    show($('#coach-on').checked ? 'Coach is on.' : 'Coach is off.');
+  });
+  $('#coach-save').addEventListener('click', async () => {
+    const key = $('#coach-key').value.trim();
+    await setSettings({ anthropicApiKey: key, coachEnabled: $('#coach-on').checked });
+    if (!key) { show('No key: the curriculum runs on its own rules.'); return; }
+    if (!$('#coach-on').checked) { show('Saved. Coach is off.'); return; }
+    show('Asking the coach… (this can take a minute)');
+    const r = await send('coachRefresh');
+    show(r?.ok ? 'The coach updated your plan. Open a new tab and pick ICPC to see it.' : `The coach couldn’t answer: ${r?.error || 'no response'}`);
+  });
 })();
 
 // ---------- prep phases ----------

@@ -156,31 +156,42 @@ export function unitStatus(u, byKey, current = []) {
  *   n: clean solves in band, top: of those in its upper half, done, open
  *   (everything it builds on is done), last: when you last solved one.
  */
-export function curriculumState(solves) {
+export function curriculumState(solves, { drills = [], need = {}, focus = null } = {}) {
+  // drills: the coach's extra branches (lib/coach.js), units of their own that
+  // hang off a unit and don't gate anything; need: per-unit solve targets the
+  // coach raised or lowered; focus: the units it says to work on now
+  const all = [...UNITS, ...drills];
   const out = {};
-  for (const u of UNITS) {
+  for (const u of all) {
     const seen = new Map();
     for (const s of solves) {
-      if (s.rating < u.band[0] || !inUnit(u, s)) continue;
+      if (s.rating < u.band[0] || !inUnit(u, s) || (u.since && s.t < u.since)) continue;
       const prev = seen.get(s.slug);
       if (!prev || s.t > prev.t) seen.set(s.slug, s);
     }
     const list = [...seen.values()];
     const top = list.filter(s => s.rating >= mid(u)).length;
-    out[u.key] = { ...u, n: list.length, top, done: list.length >= NEED && top >= TOP_NEED,
+    const target = need[u.key] ?? u.need ?? NEED;
+    const topNeed = u.drill ? 0 : Math.min(TOP_NEED, target);
+    out[u.key] = { ...u, n: list.length, top, need: target, done: list.length >= target && top >= topNeed,
                    last: list.reduce((m, s) => Math.max(m, s.t), 0) || null };
   }
   for (const u of UNITS) out[u.key].open = u.after.every(k => out[k].done);
-  const units = UNITS.map(u => out[u.key]);
-  // current: two open units, one to finish (the furthest along) and one new
-  // ground (the earliest in curriculum order). Only finishing would never
-  // start a unit LeetCode can't help with (constructive); only order would
-  // leave a nearly-done unit hanging.
+  for (const d of drills) out[d.key].open = true;          // the coach opened it
+  const units = all.map(u => out[u.key]);
+  // current: the coach's focus when it names open units; otherwise two open
+  // units, one to finish (the furthest along) and one new ground (the
+  // earliest in curriculum order). Only finishing would never start a unit
+  // LeetCode can't help with (constructive); only order would leave a
+  // nearly-done unit hanging.
   const open = units.filter(u => u.open && !u.done);
-  const furthest = open.filter(u => u.n + u.top > 0).sort((a, b) => (b.n + b.top) - (a.n + a.top))[0];
-  const current = [];
-  if (furthest) current.push(furthest.key);
-  for (const u of open) { if (current.length >= 2) break; if (!current.includes(u.key)) current.push(u.key); }
+  const current = (focus || []).filter(k => out[k]?.open && !out[k].done).slice(0, 2);
+  if (!current.length) {
+    const core = open.filter(u => !u.drill);
+    const furthest = core.filter(u => u.n + u.top > 0).sort((a, b) => (b.n + b.top) - (a.n + a.top))[0];
+    if (furthest) current.push(furthest.key);
+    for (const u of core) { if (current.length >= 2) break; if (!current.includes(u.key)) current.push(u.key); }
+  }
   return { units, current };
 }
 

@@ -375,9 +375,50 @@ async function loadToday(swap = null) {
     ul.appendChild(li);
   }
   for (const it of r.items) ul.appendChild(todayRow(it));
-  lastTree = { units: r.units, current: r.current.map(c => c.key), since: r.since };
+  lastTree = { units: r.units, current: r.current.map(c => c.key), since: r.since,
+               coachNeed: Object.fromEntries((r.coach?.need || []).map(x => [x.unit, x.why])) };
+  renderCoach(r.coach);
   if (icpcMode) renderSkillTree(lastTree.units, lastTree.current);
 }
+
+// ---------------------------------------------------------------- coach ----
+// Claude's read on how it's going (lib/coach.js), over the tree. Its focus,
+// solve targets and drills are already in the tree and its picks in Today.
+const fmtAgo = (t) => {
+  const m = Math.round((Date.now() - t) / 60000);
+  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`;
+};
+function renderCoach(c) {
+  $('#coach-off').hidden = !!c?.on;
+  $('#coach').hidden = !c?.on;
+  if (!c?.on) return;
+  $('#coach-when').textContent = c.busy ? 'thinking…' : c.error ? `couldn’t update: ${c.error}` : c.at ? `updated ${fmtAgo(c.at)}` : 'no plan yet';
+  $('#coach-note').textContent = c.note || (c.at ? '' : 'The coach plans as soon as there’s something to go on, or ask it now.');
+  const ul = $('#coach-weak');
+  ul.textContent = '';
+  for (const w of c.weaknesses || []) {
+    const li = document.createElement('li');
+    const b = document.createElement('b'); b.textContent = w.area;
+    li.append(b, ` · ${w.evidence}`);
+    ul.appendChild(li);
+  }
+}
+$('#coach-ask').addEventListener('click', async () => {
+  const btn = $('#coach-ask');
+  btn.disabled = true;
+  $('#coach-when').textContent = 'thinking… (can take a minute)';
+  const r = await send('coachRefresh', {}, 180000);
+  btn.disabled = false;
+  if (!r?.ok && !r?.off) $('#coach-when').textContent = `couldn’t update: ${r?.error || 'no answer'}`;
+  loadToday();
+});
+$('#coach-options').addEventListener('click', (e) => { e.preventDefault(); chrome.runtime.openOptionsPage(); });
+// a new plan (after a solve, or from another tab): redraw Today and the tree
+try {
+  chrome.storage.onChanged.addListener((ch, area) => {
+    if (area === 'local' && ch.coachPlan && ch.coachPlan.newValue?.at !== ch.coachPlan.oldValue?.at) loadToday();
+  });
+} catch (e) { /* not in the extension */ }
 
 // ------------------------------------------------------------ ICPC path ----
 // The curriculum as a skill tree, left to right: every unit named, linked
@@ -390,8 +431,9 @@ function renderSkillTree(units, current) {
   const host = $('#skill-tree');
   const byKey = Object.fromEntries(units.map(u => [u.key, u]));
   const shape = skillTree(units);
-  const done = units.filter(u => u.done).length;
-  $('#tree-sub').textContent = `${done} of ${units.length} units done${lastTree?.since ? ` · counting from ${fmtSince(lastTree.since)}` : ''}`;
+  const core = units.filter(u => !u.drill);
+  const done = core.filter(u => u.done).length;
+  $('#tree-sub').textContent = `${done} of ${core.length} units done${lastTree?.since ? ` · counting from ${fmtSince(lastTree.since)}` : ''}`;
   host.textContent = '';
   const inner = document.createElement('div');
   inner.className = 'st-inner';
@@ -408,7 +450,7 @@ function renderSkillTree(units, current) {
     const status = unitStatus(u, byKey, current);
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = `st-node st-${status}`;
+    b.className = `st-node st-${status}${u.drill ? ' st-drill' : ''}`;
     b.style.left = `${n.col * colW}px`;
     b.style.top = `${n.row * ROW}px`;
     b.style.setProperty('--hue', TOPIC_HUE[u.topic] ?? 210);
@@ -416,7 +458,8 @@ function renderSkillTree(units, current) {
     const name = document.createElement('span'); name.className = 'st-name'; name.textContent = u.short || u.label;
     b.append(dot, name);
     if (status === 'now' || status === 'open') {
-      const prog = document.createElement('span'); prog.className = 'st-prog'; prog.textContent = `${Math.min(u.n, 5)}/5`;
+      const need = u.need ?? 5;
+      const prog = document.createElement('span'); prog.className = 'st-prog'; prog.textContent = `${Math.min(u.n, need)}/${need}`;
       b.appendChild(prog);
     }
     b.addEventListener('mouseenter', () => treeHover(n.key, true));
@@ -432,6 +475,7 @@ function renderSkillTree(units, current) {
   tip.hidden = true;
   inner.appendChild(tip);
   host.appendChild(inner);
+  $('#legend-drill').hidden = !units.some(u => u.drill);
   treeState = { byKey, shape, el, svg, tip, current, colW, ROW, inner };
   drawTreeLines();
 }
@@ -473,13 +517,22 @@ function treeHover(key, on) {
   tip.textContent = '';
   const head = document.createElement('b'); head.textContent = u.label;
   const line = document.createElement('div');
+  const target = u.need ?? 5, topNeed = u.drill ? 0 : Math.min(2, target);
   line.textContent = status === 'done' ? `done · ${u.n} solved cleanly`
-    : status === 'now' || status === 'open' ? `${status === 'now' ? 'working on it' : 'open'} · ${Math.min(u.n, 5)} of 5 solved, ${Math.min(u.top, 2)} of 2 in its harder half`
+    : status === 'now' || status === 'open'
+      ? `${status === 'now' ? 'working on it' : 'open'} · ${Math.min(u.n, target)} of ${target} solved${topNeed ? `, ${Math.min(u.top, topNeed)} of ${topNeed} in its harder half` : ''}`
     : `opens once ${names(notDone)} ${notDone.length > 1 ? 'are' : 'is'} done`;
   const band = document.createElement('div');
   band.className = 'st-tip-dim';
-  band.textContent = `problems rated ${u.band[0]}–${u.band[1]}${u.after.length ? ` · builds on ${names(u.after)}` : ''}`;
+  band.textContent = `problems rated ${u.band[0]}–${u.band[1]}${u.after.length ? ` · ${u.drill ? 'a drill off' : 'builds on'} ${names(u.after)}` : ''}`;
   tip.append(head, line, band);
+  if (u.why || (target !== 5 && !u.drill)) {
+    const why = document.createElement('div');
+    why.className = 'st-tip-coach';
+    const raised = lastTree?.coachNeed?.[u.key];
+    why.textContent = u.drill ? `coach: ${u.why}` : raised ? `coach: ${raised}` : `coach set this to ${target} solves`;
+    tip.appendChild(why);
+  }
   tip.hidden = false;
   placeUnder(tip, el[key]);
 }
@@ -585,9 +638,11 @@ function todayRow(it) {
   }
   const why = document.createElement('span');
   why.className = 'today-why';
-  why.textContent = it.slot === 'review'
-    ? (it.area ? `reviews ${it.covers ?? ''} in ${it.area}`.replace('  ', ' ') : `keeps ${it.unitLabel || 'an old unit'} fresh`)
-    : (it.unitLabel || '');
+  why.textContent = it.coach ? `coach: ${it.coach}`
+    : it.slot === 'review'
+      ? (it.area ? `reviews ${it.covers ?? ''} in ${it.area}`.replace('  ', ' ') : `keeps ${it.unitLabel || 'an old unit'} fresh`)
+      : (it.unitLabel || '');
+  if (it.coach) why.title = it.coach;
   meta.appendChild(why);
   li.append(top, meta);
   return li;

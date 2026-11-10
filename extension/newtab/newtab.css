@@ -422,6 +422,21 @@ button.ghost.danger:hover { color: var(--danger); border-color: var(--danger); }
 .flip-in { animation: flip-in 280ms ease-out; }
 @keyframes flip-in { from { opacity: 0; transform: translateY(8px) scale(0.99); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .flip-in { animation: none; } }
+/* the coach's note over the tree */
+.coach { margin: 0 6px 18px; padding: 12px 14px; border: 1px solid var(--edge); border-radius: 10px; max-width: 760px; }
+.coach-head { display: flex; align-items: baseline; gap: 10px; }
+.coach-title { font-size: 13px; font-weight: 500; color: var(--heading); }
+.coach-ask { all: unset; margin-left: auto; cursor: pointer; font-size: 12px; color: var(--ink-faint); }
+.coach-ask:hover { color: var(--heading); }
+.coach-ask:disabled { opacity: 0.5; cursor: default; }
+.coach-note { margin: 8px 0 0; font-size: 13px; line-height: 1.55; color: var(--ink); }
+.coach-weak { list-style: none; margin: 8px 0 0; padding: 0; font-size: 12px; color: var(--ink-dim); line-height: 1.6; }
+.coach-weak b { font-weight: 500; color: var(--ink); }
+.coach-off { margin: 0 6px 16px; font-size: 12.5px; color: var(--ink-faint); }
+.coach-off a { color: var(--ink-dim); }
+.st-drill .st-name { font-style: italic; }
+.st-drill .st-dot { border-style: solid; border-color: var(--accent); }
+.st-tip-coach { margin-top: 4px; color: var(--accent); }
 /* ICPC path: the curriculum as a skill tree */
 .skill-tree { position: relative; overflow-x: auto; overflow-y: visible; padding: 4px 0 8px; }
 .st-inner { position: relative; }

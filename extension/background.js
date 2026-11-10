@@ -21,6 +21,7 @@ import { primaryTopic, topicTags, TOPICS } from './lib/topics.js';
 import { subtopicOf, subtopicTags, subtopicLabel } from './lib/subtopics.js';
 import { topicStrength, cleanScore } from './lib/strength.js';
 import { curriculumState, pickDaily, lcRating, inUnit, UNIT_BY_KEY, ICPC_TOPICS, LEARN_P } from './lib/curriculum.js';
+import { coachInput, validatePlan, callCoach, COACH_MIN_GAP_MS, COACH_MODEL } from './lib/coach.js';
 import { solvesFrom, settleCoverage, dueFamilies, RANK, COVER_MIN } from './lib/sisters.js';
 import { parseSnapshot, compactSubs, mergeSubs, cfAttempts, cfSolved, fetchCfCatalog, fetchCfStatus, drillCfId, isCf, cfUrl } from './lib/codeforces.js';
 
@@ -108,6 +109,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         case 'getUnitPicks': {
           sendResponse(await getUnitPicks(msg.unit, msg.k || 5));
+          break;
+        }
+        case 'coachRefresh': {
+          const r = await coachRefresh({ force: true });
+          sendResponse(r);
           break;
         }
         case 'getToday': {
@@ -409,6 +415,7 @@ async function handleGrade({ slug, title, quality, durationMs, readingMs, coding
   await bumpStats({ isLapse: quality < 3 });
   await ensureMeta(slug).catch(() => {});
   settleSisters().catch((e) => console.warn('[lcanki] sisters', e));   // this solve may review its sisters
+  coachRefresh().catch(() => {});                                        // and may change the coach's plan
 
   // ONE commit per grade, carrying the grade you just gave. Previously sync
   // fired only on the Accepted verdict — which lands BEFORE you grade — so the
@@ -1077,7 +1084,9 @@ function cfSync({ force = false } = {}) {
       try {
         // first sync takes everything; after that the newest 200 are plenty between syncs
         const fresh = compactSubs(await fetchCfStatus(handle, 1, st.subs.length ? 200 : 10000));
+        const before = st.subs.length;
         st = { handle, at: Date.now(), subs: mergeSubs(st.subs, fresh), error: null };
+        if (st.subs.length > before && before) setTimeout(() => coachRefresh().catch(() => {}), 0);
       } catch (e) {
         st = { ...st, handle, at: Date.now(), error: e?.message || String(e) };
       }
@@ -1179,15 +1188,18 @@ async function getToday({ swap = null } = {}) {
   const n = Math.max(2, Math.min(8, Number((await getSettings()).dailyCount) || 4));
   const day = todayKey();
   const ls = await curriculumInputs();
-  const state = curriculumState(ls.solves);
+  const coach = await getCoach();
+  const state = curriculumState(ls.solves, planOpts(coach?.plan));
   const now = Date.now();
+  coachRefresh().catch(() => {});           // throttled; re-plans when there's something new
   let saved = (await chrome.storage.local.get(DAILY_KEY))[DAILY_KEY];
   const seed = [...`${day}:${swap || ''}`].reduce((h, ch) => (Math.imul(h, 31) + ch.charCodeAt(0)) | 0, 11);
   const rng = mulberry32(seed);
   if (!saved || saved.day !== day || saved.n !== n || saved.since !== ls.since) {
     const review = await reviewPick(ls);
-    const items = pickDaily({ state, pool: dailyPool(ls, []), pOf: (p) => predictItem(ls.st, p, now), review, n, rng });
-    saved = { day, n, since: ls.since, made: now, items };
+    let items = pickDaily({ state, pool: dailyPool(ls, []), pOf: (p) => predictItem(ls.st, p, now), review, n, rng });
+    items = withCoachPicks(items, coach?.plan, ls, n, now);
+    saved = { day, n, since: ls.since, made: now, items, coachAt: coach?.plan?.at ?? null };
   } else if (swap) {
     // swap one: same kind of slot, anything not already in the set
     const i = saved.items.findIndex(x => x.slug === swap);
@@ -1208,11 +1220,19 @@ async function getToday({ swap = null } = {}) {
       }
     }
   }
+  // a newer plan than the one this set was made with: its picks replace what you haven't done yet
+  if (coach?.plan && coach.plan.at !== saved.coachAt) {
+    const solvedNow = new Set(ls.attempts.filter(a => a.correct && a.ts >= saved.made - 60e3).map(a => a.slug));
+    const doneItems = saved.items.filter(x => solvedNow.has(x.slug));
+    const rest = withCoachPicks(saved.items.filter(x => !solvedNow.has(x.slug)), coach.plan, ls, n - doneItems.length, now, doneItems);
+    saved = { ...saved, items: [...doneItems, ...rest], coachAt: coach.plan.at };
+  }
   await chrome.storage.local.set({ [DAILY_KEY]: saved });
   // ✓ = solved since the set was made (a Codeforces solve shows after its next sync)
   const solvedAt = new Map();
   for (const a of ls.attempts) if (a.correct && a.ts >= saved.made - 60e3) solvedAt.set(a.slug, a.ts);
-  const items = saved.items.map(x => ({ ...x, done: solvedAt.has(x.slug), unitLabel: x.unit ? UNIT_BY_KEY[x.unit]?.label : null }));
+  const labelOf = (k) => state.units.find(u => u.key === k)?.label ?? UNIT_BY_KEY[k]?.label ?? null;
+  const items = saved.items.map(x => ({ ...x, done: solvedAt.has(x.slug), unitLabel: x.unit ? labelOf(x.unit) : null }));
   const done = items.filter(x => x.done).length;
   const log = (await chrome.storage.local.get(DAILY_LOG_KEY))[DAILY_LOG_KEY] || {};
   if (!log[day] || log[day].done !== done || log[day].n !== items.length) {
@@ -1229,11 +1249,130 @@ async function getToday({ swap = null } = {}) {
   }
   return {
     ok: true, day, n, items, done, streak, since: ls.since,
-    current: state.current.map(k => ({ key: k, label: UNIT_BY_KEY[k].label })),
+    current: state.current.map(k => ({ key: k, label: state.units.find(u => u.key === k)?.label || k })),
     units: state.units.map(u => ({ key: u.key, label: u.label, short: u.short, topic: u.topic, band: u.band, after: u.after,
-                                   n: u.n, top: u.top, done: u.done, open: u.open, last: u.last })),
+                                   n: u.n, top: u.top, need: u.need, done: u.done, open: u.open, last: u.last,
+                                   drill: !!u.drill, why: u.why || null })),
     topics: ICPC_TOPICS,
+    coach: await coachSummary(coach),
   };
+}
+
+// ---------- the ICPC coach (Claude) ----------
+// lib/coach.js: after solves, at most every COACH_MIN_GAP_MS, Claude gets a
+// summary of the curriculum and your recent attempts and sends back a plan
+// (focus, solve targets, drill branches, today's picks, a note). Only with
+// your own API key, set in Options; without one, the curriculum runs on its
+// own rules as before.
+const COACH_KEY = 'coachPlan';            // { plan, at, tried, attemptsSeen, error, errorAt, model }
+async function getCoach() { return (await chrome.storage.local.get(COACH_KEY))[COACH_KEY] || null; }
+const planOpts = (plan) => (plan ? { drills: plan.drills || [], need: plan.need || {}, focus: plan.focus || [] } : {});
+
+// today's set with the coach's picks in front: they replace the rule-picked
+// items one for one, and the rule picks fill whatever it didn't cover
+function withCoachPicks(items, plan, ls, n, now, keep = []) {
+  if (!plan?.picks?.length || n <= 0) return items.slice(0, Math.max(0, n));
+  const tried = new Set([...ls.attempts.map(a => a.slug), ...keep.map(x => x.slug)]);
+  const picked = [];
+  for (const pk of plan.picks) {
+    if (picked.length >= n || tried.has(pk.id) || picked.some(x => x.slug === pk.id)) continue;
+    const p = curriculumItem(pk.id, ls.cat, ls.cf);
+    if (!p) continue;
+    const unit = [...(plan.drills || []), ...Object.values(UNIT_BY_KEY)].find(u => inUnit(u, p))?.key ?? null;
+    picked.push({ ...p, slot: pk.slot, unit, p: predictItem(ls.st, p, now), coach: pk.why });
+  }
+  // each pick takes the place of a rule pick of the same kind, so the set
+  // keeps its shape (the stretch and the backlog review stay unless replaced)
+  const fill = items.filter(x => !picked.some(y => y.slug === x.slug));
+  for (const pk of picked) {
+    let i = fill.findIndex(x => x.slot === pk.slot);
+    if (i < 0) i = fill.findIndex(x => x.slot === 'learn');
+    if (i >= 0) fill.splice(i, 1);
+  }
+  const order = { learn: 0, stretch: 1, review: 2 };
+  return [...picked, ...fill].slice(0, Math.max(0, n)).sort((a, b) => order[a.slot] - order[b.slot]);
+}
+
+let knownTagsMemo = null;
+function knownTags(ls) {
+  if (knownTagsMemo && knownTagsMemo.at === `${ls.cf.at}:${ls.cat.at}`) return knownTagsMemo;
+  const cfTags = new Set(), lcTags = new Set();
+  for (const r of ls.cf.rows) for (const t of r.tags) cfTags.add(t);
+  for (const r of ls.cat.rows) for (const t of r.tags || []) lcTags.add(t);
+  return (knownTagsMemo = { at: `${ls.cf.at}:${ls.cat.at}`, cfTags, lcTags });
+}
+
+let coaching = null, coachCalling = false;   // coachCalling: a request to Claude is out
+function coachRefresh({ force = false } = {}) {
+  return coaching ||= (async () => {
+    try { return await runCoach(force); }
+    finally { coaching = null; }
+  })();
+}
+
+async function runCoach(force) {
+  const settings = await getSettings();
+  const key = String(settings.anthropicApiKey || '').trim();
+  if (!key || settings.coachEnabled === false) return { ok: false, off: true };
+  const prev = await getCoach();
+  const ls = await curriculumInputs();
+  const now = Date.now();
+  if (!force && prev) {
+    if (now - (prev.tried || 0) < COACH_MIN_GAP_MS) return { ok: true, skipped: 'too soon' };
+    if (prev.plan && prev.attemptsSeen === ls.attempts.length) return { ok: true, skipped: 'nothing new' };
+  }
+  await chrome.storage.local.set({ [COACH_KEY]: { ...(prev || {}), tried: now } });   // one try per gap, even if it fails
+  const plan = prev?.plan || null;
+  const state = curriculumState(ls.solves, planOpts(plan));
+  const n = Math.max(2, Math.min(8, Number(settings.dailyCount) || 4));
+
+  // the shortlist: for the units in play, the unseen problems nearest a ~65% chance
+  const inPlay = state.units.filter(u => u.open && !u.done)
+    .sort((a, b) => (state.current.includes(b.key) ? 1 : 0) - (state.current.includes(a.key) ? 1 : 0)).slice(0, 6);
+  const pool = dailyPool(ls, []);
+  const candidates = [];
+  for (const u of inPlay) {
+    const best = pool.filter(p => inUnit(u, p) && !candidates.some(c => c.id === p.slug))
+      .map(p => ({ p, prob: predictItem(ls.st, p, now) }))
+      .sort((a, b) => Math.abs(a.prob - LEARN_P) - Math.abs(b.prob - LEARN_P)).slice(0, 7);
+    for (const { p, prob } of best) {
+      candidates.push({ id: p.slug, title: p.title, site: p.site, rating: p.rating, difficulty: p.difficulty,
+                        tags: p.site === 'codeforces' ? p.cfTags : p.lcTags, unit: u.key, p: prob });
+    }
+  }
+  // recent attempts in curriculum terms, newest last
+  const recent = ls.attempts.filter(a => a.ts > 1).slice(-40).map(a => {
+    const p = curriculumItem(a.slug, ls.cat, ls.cf);
+    return { title: p?.title || a.slug, site: p?.site || 'leetcode', rating: p?.rating ?? null, difficulty: p?.difficulty,
+             tags: p ? (p.site === 'codeforces' ? p.cfTags : p.lcTags) : a.tags, correct: a.correct, fails: a.fails,
+             failedRuns: a.failedRuns, seconds: a.seconds, felt: a.perceived ?? null, peeked: !!a.factors?.peeked,
+             hints: a.factors?.hints || a.hints || 0, t: a.ts };
+  });
+  const today = (await chrome.storage.local.get(DAILY_KEY))[DAILY_KEY];
+  const input = coachInput({ state, attempts: recent, mastery: mastery(ls.st), plan, candidates,
+                             today: today?.day === todayKey() ? today.items : [], n, since: ls.since, now });
+  coachCalling = true;
+  try {
+    const raw = await callCoach(key, input);
+    const { cfTags, lcTags } = knownTags(ls);
+    const v = validatePlan(raw, { cfTags, lcTags, candidateIds: new Set(candidates.map(c => c.id)), prevDrills: plan?.drills || [], n, now });
+    await chrome.storage.local.set({ [COACH_KEY]: { plan: v, at: now, tried: now, attemptsSeen: ls.attempts.length, error: null, model: COACH_MODEL } });
+    return { ok: true, plan: v };
+  } catch (e) {
+    await chrome.storage.local.set({ [COACH_KEY]: { ...(prev || {}), tried: now, error: e.message, errorAt: now } });
+    return { ok: false, error: e.message };
+  } finally {
+    coachCalling = false;
+  }
+}
+
+async function coachSummary(coach) {
+  const st = await getSettings();
+  const on = !!String(st.anthropicApiKey || '').trim() && st.coachEnabled !== false;
+  const p = coach?.plan;
+  return { on, at: p?.at ?? null, note: p?.note || null, weaknesses: p?.weaknesses || [], focus: p?.focus || [],
+           need: p?.needList || [], error: coach?.error && (!p || coach.errorAt > p.at) ? coach.error : null,
+           busy: coachCalling };
 }
 
 // A few problems to try in one unit, aimed at a ~65% chance (clicking a unit on the skill tree).
