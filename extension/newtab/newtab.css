@@ -423,7 +423,10 @@ button.ghost.danger:hover { color: var(--danger); border-color: var(--danger); }
 @keyframes flip-in { from { opacity: 0; transform: translateY(8px) scale(0.99); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .flip-in { animation: none; } }
 /* the ICPC view: the essentials at a glance */
-.icpc-view { padding: 6px 6px 18px; max-width: 980px; margin: 0 auto; }
+.icpc-view { padding: 6px 0 18px; }
+/* the graph takes the whole width; what's under it stays a readable width */
+.icpc-view > .ic-cols, .icpc-view > .coach-line, .icpc-view > .coach-off, .icpc-view > .ic-path-toggle, .icpc-view > #ic-path {
+  width: 100%; max-width: 980px; margin-left: auto; margin-right: auto; box-sizing: border-box; padding: 0 6px; }
 .ic-stats { display: flex; gap: 56px; align-items: flex-end; margin: 6px 0 12px; }
 .ic-stat { display: flex; flex-direction: column; gap: 2px; }
 .ic-stat b { font-size: 44px; font-weight: 300; line-height: 1; color: var(--heading); font-variant-numeric: tabular-nums; }
@@ -474,7 +477,9 @@ button.ghost.danger:hover { color: var(--danger); border-color: var(--danger); }
 .ic-path-toggle:hover { color: var(--heading); }
 #ic-path { margin-top: 16px; }
 /* the ICPC map */
-.icpc-map { width: 100%; margin: 0 0 22px; }
+/* full-bleed, like the practice ring: out of the content column, up to 1500px */
+.icpc-map { width: 100vw; margin: 0 0 22px calc(50% - 50vw); }
+.icpc-map .map-stage { max-width: 1500px; margin: 0 auto; }
 .map-stage { position: relative; width: 100%; display: flex; justify-content: center; }
 .map-canvas { display: block; }
 .map-hub { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; pointer-events: none; text-align: center; }

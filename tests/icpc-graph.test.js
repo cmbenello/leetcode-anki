@@ -17,7 +17,7 @@ const byKey = Object.fromEntries(state.units.map(u => [u.key, u]));
 const statusOf = (u) => unitStatus(u, byKey, state.current);
 const L = graphLayout(state.units, ICPC_TOPICS, statusOf, { width: 1200, height: 800, now: NOW });
 const node = (k) => L.nodes.find(n => n.key === k);
-const dist = (n) => Math.hypot(n.x - L.cx, n.y - L.cy);
+const dist = (n) => Math.hypot((n.x - L.cx) / L.rx, (n.y - L.cy) / L.ry);   // as a fraction of the oval
 
 test('every unit is a node; every topic an arc, sized by its units, around the whole circle', () => {
   assert.equal(L.nodes.length, UNITS.length);
@@ -27,19 +27,25 @@ test('every unit is a node; every topic an arc, sized by its units, around the w
   assert.equal(L.sectors.reduce((s, x) => s + x.total, 0), UNITS.length);
 });
 
+test('it fills the page: an oval as wide as the canvas allows, not a circle in the middle', () => {
+  assert.ok(L.rx > L.ry * 1.2, `rx ${L.rx} vs ry ${L.ry}`);
+  const xs = L.nodes.map(n => n.x);
+  assert.ok(Math.max(...xs) - Math.min(...xs) > 1200 * 0.7, 'units spread across most of the width');
+});
+
 test('basics inside, the hardest outside: the ring a unit sits on is its depth', () => {
   const d = depths(UNITS);
   assert.ok(dist(node('impl')) < dist(node('sorting')) && dist(node('sorting')) < dist(node('bsearch')));
   const avg = (k) => { const ns = L.nodes.filter(n => d[n.key] === k); return ns.reduce((s, n) => s + dist(n), 0) / ns.length; };
   for (let k = 1; k <= 5; k++) assert.ok(avg(k) > avg(k - 1), `depth ${k} further out than ${k - 1}`);
-  for (const n of L.nodes) assert.ok(dist(n) > L.r0 && dist(n) < L.R + 20, `${n.key} inside the circle, outside the middle`);
+  for (const n of L.nodes) assert.ok(dist(n) > L.r0 * 0.9 && dist(n) < 1.08, `${n.key} inside the oval, outside the middle`);
 });
 
 test('solves bloom around their unit: one dot each, a sunflower that grows with them', () => {
   const impl = node('impl'), sorting = node('sorting');
   assert.equal(impl.dots.length, 7);
   assert.equal(sorting.dots.length, 2);
-  for (const dt of impl.dots) assert.ok(Math.hypot(dt.x - impl.x, dt.y - impl.y) <= bloomRadius(7) + 0.01);
+  for (const dt of impl.dots) assert.ok(Math.hypot(dt.x - impl.x, dt.y - impl.y) <= bloomRadius(7, L.k) + 0.01);
   assert.ok(bloomRadius(30) > bloomRadius(7) && bloomRadius(0) === 0);
   assert.equal(sorting.dots.find(d => d.slug === 's1').tone, 'today');
   assert.equal(impl.dots[0].tone, 'mid', 'older solves are dimmer');

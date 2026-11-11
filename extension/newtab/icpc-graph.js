@@ -1,7 +1,8 @@
 // The ICPC graph: the curriculum drawn the way the practice ring is.
 //
-//   circle     the count in the middle, topics as arcs around the outside
-//              (labelled, like the ring's), faint rings for depth
+//   oval       the count in the middle, topics as arcs around the outside
+//              (labelled, like the ring's), faint rings for depth; it fills
+//              the page's width, like the practice ring
 //   nodes      the curriculum's units: each in its topic's arc, on the ring
 //              for how many units it builds on (basics inside, the hardest
 //              outside), linked to the units it builds on
@@ -17,7 +18,7 @@
 
 const TAU = Math.PI * 2;
 const GOLDEN = Math.PI * (3 - Math.sqrt(5));     // the sunflower's turn
-const DOT = 2.3, STEP = 3.5;                      // bloom dot radius, spiral spacing
+const DOT = 2.3, STEP = 3.5;                      // bloom dot radius, spiral spacing (scaled up on big pages)
 const DAY = 864e5;
 
 /** How many units each unit builds on, in the longest chain (0 for the root). */
@@ -29,19 +30,23 @@ export function depths(units) {
 }
 
 /** How far a unit's bloom reaches for n dots. */
-export const bloomRadius = (n) => (n ? DOT + 1 + STEP * Math.sqrt(n) : 0);
+export const bloomRadius = (n, k = 1) => (n ? (DOT + 1 + STEP * Math.sqrt(n)) * k : 0);
 
 /**
  * Pure layout.
  * units: [{ key, topic, after, band, solved?: [{ slug, t, ... }] }]   topics: [{ key, label, hue }]
  * statusOf(unit) → 'done' | 'now' | 'open' | 'next' | 'locked'
- * → { cx, cy, R, r0, rings: [r], sectors: [{ key, label, hue, start, span, mid, done, total }],
+ * The circle is stretched to an oval that fills the page: radii are worked out
+ * on a unit circle (rings, hub: fractions of it) and scaled by rx, ry.
+ * → { cx, cy, rx, ry, k (dot scale), r0, rings: [fraction], sectors: [{ key, label, hue, start, span, mid, done, total }],
  *     nodes: [{ key, unit, status, hue, x, y, ang, r, bloom, dots: [{ x, y, slug, t, ... }] }], links: [{ a, b, faint }] }
  */
 export function graphLayout(units, topics, statusOf, { width, height, now = Date.now() } = {}) {
   const cx = width / 2, cy = height / 2;
-  const R = Math.min(width, height) / 2 - 56;            // room outside for the arc labels
-  const r0 = Math.max(64, R * 0.2);                      // the middle, for the count
+  const rx = width / 2 - 120, ry = height / 2 - 46;     // room outside for the arc labels
+  const R = 1;
+  const r0 = Math.max(64 / ry, 0.2);                     // the middle, for the count
+  const scale = Math.min(1.6, Math.max(1, Math.sqrt(rx * ry) / 300));   // bigger page, bigger dots
   const list = units.filter(u => !u.drill);
   const d = depths(list);
   const maxD = Math.max(1, ...list.map(u => d[u.key]));
@@ -83,12 +88,12 @@ export function graphLayout(units, topics, statusOf, { width, height, now = Date
         // a small sway between rings keeps the circle from looking ruled
         const sway = (Number(k) % 2 ? 0.18 : -0.18) * sec.span / Math.max(2, us.length + 1);
         const ang = sec.start + sec.span * (i + 0.5) / us.length + sway;
-        const r = rings[Number(k)];
+        const rn = rings[Number(k)];
         const status = statusOf(u);
         const solved = u.solved || [];
-        nodes.push({ key: u.key, unit: u, status, hue: sec.hue, ang, r, depth: Number(k),
-                     x: cx + Math.cos(ang) * r, y: cy + Math.sin(ang) * r,
-                     bloom: bloomRadius(solved.length), dots: [] });
+        nodes.push({ key: u.key, unit: u, status, hue: sec.hue, ang, rn, depth: Number(k),
+                     x: cx + Math.cos(ang) * rn * rx, y: cy + Math.sin(ang) * rn * ry,
+                     bloom: bloomRadius(solved.length, scale), dots: [] });
       });
     }
   }
@@ -100,7 +105,7 @@ export function graphLayout(units, topics, statusOf, { width, height, now = Date
     for (let i = 0; i < nodes.length; i++) {
       for (let j = i + 1; j < nodes.length; j++) {
         const p = nodes[i], q = nodes[j];
-        const need = Math.max(p.bloom, 7) + Math.max(q.bloom, 7) + 10;
+        const need = Math.max(p.bloom, 7) + Math.max(q.bloom, 7) + 12;
         const dx = q.x - p.x, dy = q.y - p.y, dist = Math.hypot(dx, dy) || 0.01;
         if (dist >= need) continue;
         const push = (need - dist) / 2 * 0.5, ux = dx / dist, uy = dy / dist;
@@ -115,7 +120,7 @@ export function graphLayout(units, topics, statusOf, { width, height, now = Date
     const solved = n.unit.solved || [];
     const turn = (n.key.length * 0.7) % TAU;               // each bloom starts at its own angle
     solved.forEach((s, k) => {
-      const rr = DOT + 1 + STEP * Math.sqrt(k + 0.5), aa = turn + k * GOLDEN;
+      const rr = (DOT + 1 + STEP * Math.sqrt(k + 0.5)) * scale, aa = turn + k * GOLDEN;
       const age = now - (s.t || 0);
       n.dots.push({ ...s, x: n.x + Math.cos(aa) * rr, y: n.y + Math.sin(aa) * rr,
                     tone: !s.t ? 'old' : age < DAY ? 'today' : age < 7 * DAY ? 'recent' : age < 60 * DAY ? 'mid' : 'old' });
@@ -129,7 +134,7 @@ export function graphLayout(units, topics, statusOf, { width, height, now = Date
     if (n.status === 'locked') continue;
     for (const k of n.unit.after) if (at[k]) links.push({ a: at[k], b: n, faint: n.status === 'next', across: at[k].unit.topic !== n.unit.topic });
   }
-  return { cx, cy, R, r0, rings, sectors, nodes, links };
+  return { cx, cy, rx, ry, k: scale, R, r0, rings, sectors, nodes, links };
 }
 
 // ---------------------------------------------------------------- canvas ----
@@ -142,9 +147,9 @@ function linkPath(path, L, a, b) {
   // a link between far-apart units bows less, so it doesn't cut across the centre
   const ma = Math.atan2(Math.sin(a.ang) + Math.sin(b.ang), Math.cos(a.ang) + Math.cos(b.ang));
   let gap = Math.abs(a.ang - b.ang) % TAU; if (gap > Math.PI) gap = TAU - gap;
-  const mr = Math.min(Math.hypot(a.x - L.cx, a.y - L.cy), Math.hypot(b.x - L.cx, b.y - L.cy)) * (gap > 1.2 ? 1.02 : 0.92);
+  const mr = Math.min(a.rn, b.rn) * (gap > 1.2 ? 1.02 : 0.92);
   path.moveTo(a.x, a.y);
-  path.quadraticCurveTo(L.cx + Math.cos(ma) * mr, L.cy + Math.sin(ma) * mr, b.x, b.y);
+  path.quadraticCurveTo(L.cx + Math.cos(ma) * mr * L.rx, L.cy + Math.sin(ma) * mr * L.ry, b.x, b.y);
 }
 
 /** Mount the graph. Returns { update({ units, current, topics, statusOf, done, total, week }), refresh() }. */
@@ -167,13 +172,15 @@ export function mountGraph(root, { onUnit, onOpen } = {}) {
   try { seen = new Set(JSON.parse(localStorage.getItem(SEEN) || 'null') || []); } catch (e) { seen = null; }
 
   function size() {
-    W = Math.min(stage.clientWidth || 1000, 1300);
-    H = Math.round(Math.min(Math.max(W * 0.66, 520), 820));
+    // as big as the practice ring: the full width, most of the window's height
+    W = Math.min(stage.clientWidth || 1000, 1500);
+    H = Math.round(Math.min(Math.max(W * 0.6, 600), Math.max(620, innerHeight * 0.86), 1000));
     dpr = Math.min(2, devicePixelRatio || 1);
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
     canvas.style.width = `${W}px`; canvas.style.height = `${H}px`;
     stage.style.height = `${H}px`;
   }
+
 
   function draw(t = performance.now()) {
     const ctx = canvas.getContext('2d');
@@ -189,12 +196,12 @@ export function mountGraph(root, { onUnit, onOpen } = {}) {
     ctx.setLineDash([2, 7]);
     let lastR = -Infinity;
     L.rings.forEach((r, k) => {
-      if (k > reach + 1 || r - lastR < 22) return;          // close rings near the edge would read as a band
-      ctx.beginPath(); ctx.arc(L.cx, L.cy, r, 0, TAU); ctx.stroke();
+      if (k > reach + 1 || (r - lastR) * L.ry < 22) return; // close rings near the edge would read as a band
+      ctx.beginPath(); ctx.ellipse(L.cx, L.cy, r * L.rx, r * L.ry, 0, 0, TAU); ctx.stroke();
       lastR = r;
     });
     ctx.strokeStyle = 'rgba(206,210,217,0.06)';
-    ctx.beginPath(); ctx.arc(L.cx, L.cy, L.R + 8, 0, TAU); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(L.cx, L.cy, L.rx + 8, L.ry + 8, 0, 0, TAU); ctx.stroke();
     ctx.restore();
 
     // links: within a topic clearly, across topics faintly
@@ -221,7 +228,7 @@ export function mountGraph(root, { onUnit, onOpen } = {}) {
         for (const dt of n.dots) {
           if (dt.tone !== tone) continue;
           const isNew = popIn?.fresh.has(dt.slug + '|' + n.key);
-          const r = DOT * (isNew ? ease : 1);
+          const r = DOT * L.k * (isNew ? ease : 1);
           if (r < 0.2) continue;
           p.moveTo(dt.x + r, dt.y); p.arc(dt.x, dt.y, r, 0, TAU);
           any = true;
@@ -269,15 +276,18 @@ export function mountGraph(root, { onUnit, onOpen } = {}) {
     // topic arcs' names around the outside, like the ring's (unit names keep clear of them)
     ctx.font = `12.5px ${FONT}`;
     for (const sec of L.sectors) {
-      const lr = L.R + 30, x = L.cx + Math.cos(sec.mid) * lr, y = L.cy + Math.sin(sec.mid) * lr;
+      const x = L.cx + Math.cos(sec.mid) * (L.rx + 32), y = L.cy + Math.sin(sec.mid) * (L.ry + 26);
       const c = Math.cos(sec.mid);
       const align = Math.abs(c) < 0.3 ? 'center' : c > 0 ? 'left' : 'right';
       const txt = `${sec.label} ${sec.done}/${sec.total}`;
-      const w = ctx.measureText(txt).width, x0 = align === 'left' ? x : align === 'right' ? x - w : x - w / 2;
+      const w = ctx.measureText(txt).width;
+      // keep it on the canvas
+      const xx = align === 'left' ? Math.min(x, W - 6 - w) : align === 'right' ? Math.max(x, w + 6) : Math.min(Math.max(x, w / 2 + 6), W - 6 - w / 2);
+      const x0 = align === 'left' ? xx : align === 'right' ? xx - w : xx - w / 2;
       placed.push([x0 - 4, y - 9, x0 + w + 4, y + 9]);
       ctx.textAlign = align;
       ctx.fillStyle = 'rgba(206,210,217,0.5)';
-      ctx.fillText(txt, x, y);
+      ctx.fillText(txt, xx, y);
     }
     const order = [...L.nodes].sort((p, q) => (hover?.node === q) - (hover?.node === p) || rank[p.status] - rank[q.status]);
     for (const n of order) {
@@ -321,7 +331,7 @@ export function mountGraph(root, { onUnit, onOpen } = {}) {
     for (const n of L.nodes) {
       for (const dt of n.dots) {
         const dd = Math.hypot(dt.x - x, dt.y - y);
-        if (dd < DOT + 2.5 && dd < bd) { bd = dd; best = { node: n, dot: dt }; }
+        if (dd < DOT * L.k + 2.5 && dd < bd) { bd = dd; best = { node: n, dot: dt }; }
       }
     }
     if (best) return best;

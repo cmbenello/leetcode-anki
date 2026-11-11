@@ -32,13 +32,13 @@ export const REVIEW_P = 0.7;
 // The topics units belong to (a unit's dot on the skill tree takes its hue).
 export const ICPC_TOPICS = [
   { key: 'basics',   label: 'implementation', hue: 210 },
-  { key: 'greedy',   label: 'greedy & constructive', hue: 30 },
-  { key: 'search',   label: 'search & two pointers', hue: 145 },
+  { key: 'greedy',   label: 'greedy', hue: 30 },
+  { key: 'search',   label: 'search', hue: 145 },
   { key: 'strings',  label: 'strings', hue: 300 },
   { key: 'ds',       label: 'data structures', hue: 330 },
   { key: 'geometry', label: 'geometry', hue: 50 },
   { key: 'math',     label: 'math', hue: 265 },
-  { key: 'dp',       label: 'dynamic programming', hue: 165 },
+  { key: 'dp',       label: 'DP', hue: 165 },
   { key: 'trees',    label: 'trees', hue: 120 },
   { key: 'graphs',   label: 'graphs', hue: 200 },
 ];
