@@ -1,5 +1,5 @@
 // A starting file for a Codeforces problem: the "template" button on the
-// problem page copies it. Codeforces reads stdin and writes stdout (no
+// problem page copies it. Python (for PyPy) by default, or C++. Codeforces reads stdin and writes stdout (no
 // function to fill in, unlike LeetCode), so the template is the boilerplate
 // you'd otherwise type every time: fast input/output, a solve() to write,
 // the test-case loop when the statement has several tests, and the samples
@@ -20,10 +20,10 @@ function commentBlock(lines, lang) {
 }
 
 /**
- * lang: 'cpp' | 'python'   samples: [{ input, output }]   multi: several test cases
+ * lang: 'python' | 'cpp'   samples: [{ input, output }]   multi: several test cases
  * → the file's text
  */
-export function cfTemplate({ lang = 'cpp', id = '', title = '', url = '', samples = [], multi = false } = {}) {
+export function cfTemplate({ lang = 'python', id = '', title = '', url = '', samples = [], multi = false } = {}) {
   const head = [`${id}${id && title ? ' · ' : ''}${title}`.trim(), url].filter(Boolean);
   const sampleLines = [];
   samples.forEach((s, i) => {
@@ -32,20 +32,36 @@ export function cfTemplate({ lang = 'cpp', id = '', title = '', url = '', sample
     sampleLines.push('expected output:', ...String(s.output || '').replace(/\s+$/, '').split('\n'));
   });
   if (lang === 'python') {
+    // Written for PyPy (submit as PyPy 3-64): bytes input is the fast one
+    // (int() takes bytes; strings need .decode()), and one write at the end
+    // instead of a print per line, which is what makes Python TLE on big outputs.
     return [
       ...head.map(l => `# ${l}`),
+      '# submit as PyPy 3-64',
       'import sys',
-      'input = sys.stdin.readline',
+      'input = sys.stdin.buffer.readline',
+      '',
+      '',
+      'def ints():',
+      '    return list(map(int, input().split()))',
+      '',
+      '',
+      'def word():',
+      '    return input().strip().decode()',
       '',
       '',
       'def solve():',
       '    n = int(input())',
-      '    a = list(map(int, input().split()))',
+      '    a = ints()',
+      '    ans = 0',
       '    ',
+      '    return ans',
       '',
       '',
       'def main():',
-      ...(multi ? ['    for _ in range(int(input())):', '        solve()'] : ['    solve()']),
+      ...(multi
+        ? ['    t = int(input())', '    out = [str(solve()) for _ in range(t)]', "    sys.stdout.write('\\n'.join(out) + '\\n')"]
+        : ['    print(solve())']),
       '',
       '',
       'main()',

@@ -2,7 +2,7 @@
 //
 //   problem page   a small bar: how long since you opened the problem (a
 //                  sitting ends after 3 hours away), and "template", which
-//                  copies a starting file (C++ or Python, set in Options)
+//                  copies a starting file (Python for PyPy, or C++: Options)
 //                  with the samples at the bottom (lib/cf-template.js)
 //   submitting     spotted from the problem page's sidebar, the submit page,
 //                  or landing on your submissions just after; the extension
@@ -104,8 +104,8 @@
   };
   async function copyTemplate(e) {
     const btn = e.currentTarget;
-    let lang = 'cpp';
-    try { lang = (await chrome.storage.local.get('settings')).settings?.cfTemplate || 'cpp'; } catch (err) { /* default */ }
+    let lang = 'python';
+    try { lang = (await chrome.storage.local.get('settings')).settings?.cfTemplate || 'python'; } catch (err) { /* default */ }
     let mod;
     try { mod = await import(chrome.runtime.getURL('lib/cf-template.js')); } catch (err) { btn.textContent = 'reload the page'; return; }
     const header = document.querySelector('.problem-statement .header .title')?.textContent || '';

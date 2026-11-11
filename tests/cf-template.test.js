@@ -28,11 +28,13 @@ test('C++: fast IO, a solve(), the t loop only when there are several tests, sam
   assert.doesNotMatch(multi, /^\/\//, 'no header without an id or title');
 });
 
-test('Python: readline input, main() with the loop, samples as # comments', () => {
-  const py = cfTemplate({ lang: 'python', id: '1000B', title: 'Beta', samples: [{ input: '2\n', output: 'YES' }], multi: true });
-  assert.match(py, /^# 1000B · Beta\nimport sys\ninput = sys\.stdin\.readline/);
-  assert.match(py, /def main\(\):\n {4}for _ in range\(int\(input\(\)\)\):\n {8}solve\(\)/);
+test('Python, for PyPy (the default): bytes input, answers written once at the end, samples as # comments', () => {
+  const py = cfTemplate({ id: '1000B', title: 'Beta', samples: [{ input: '2\n', output: 'YES' }], multi: true });
+  assert.match(py, /^# 1000B · Beta\n# submit as PyPy 3-64\nimport sys\ninput = sys\.stdin\.buffer\.readline/);
+  assert.match(py, /def word\(\):\n {4}return input\(\)\.strip\(\)\.decode\(\)/, 'strings come in as bytes');
+  assert.match(py, /def main\(\):\n {4}t = int\(input\(\)\)\n {4}out = \[str\(solve\(\)\) for _ in range\(t\)\]\n {4}sys\.stdout\.write\('\\n'\.join\(out\) \+ '\\n'\)/);
   assert.match(py, /# sample 1 input:\n# 2\n# expected output:\n# YES/);
+  assert.match(cfTemplate({ lang: 'python' }), /def main\(\):\n {4}print\(solve\(\)\)/, 'one test: just print it');
 });
 
 let failed = 0;

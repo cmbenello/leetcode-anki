@@ -237,7 +237,7 @@ async function refreshCf() {
 (async () => {
   const st = await getSettings();
   $('#cf-handle').value = st.cfHandle || '';
-  $('#cf-template').value = st.cfTemplate === 'python' ? 'python' : 'cpp';
+  $('#cf-template').value = st.cfTemplate === 'cpp' ? 'cpp' : 'python';
   $('#cf-template').addEventListener('change', async () => {
     await setSettings({ cfTemplate: $('#cf-template').value });
     setStatus($('#status'), 'saved.', 'ok');
