@@ -41,12 +41,25 @@ test('basics inside, the hardest outside: the ring a unit sits on is its depth',
   for (const n of L.nodes) assert.ok(dist(n) > L.r0 * 0.9 && dist(n) < 1.08, `${n.key} inside the oval, outside the middle`);
 });
 
-test('solves bloom around their unit: one dot each, a sunflower that grows with them', () => {
+test('solves branch out from their unit: one dot each, linked back, fanning away from the middle', () => {
   const impl = node('impl'), sorting = node('sorting');
   assert.equal(impl.dots.length, 7);
   assert.equal(sorting.dots.length, 2);
   for (const dt of impl.dots) assert.ok(Math.hypot(dt.x - impl.x, dt.y - impl.y) <= bloomRadius(7, L.k) + 0.01);
   assert.ok(bloomRadius(30) > bloomRadius(7) && bloomRadius(0) === 0);
+  // each solve links back to the unit or a solve already placed
+  const placedPts = [[impl.x, impl.y]];
+  for (const dt of impl.dots) {
+    assert.ok(placedPts.some(([x, y]) => Math.abs(x - dt.px) < 1e-9 && Math.abs(y - dt.py) < 1e-9), 'links to something already there');
+    placedPts.push([dt.x, dt.y]);
+  }
+  // the fan points away from the middle
+  const out = Math.atan2(impl.y - L.cy, impl.x - L.cx);
+  for (const dt of impl.dots) {
+    let d = Math.atan2(dt.y - impl.y, dt.x - impl.x) - out;
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    assert.ok(Math.abs(d) < 1.15 + 0.25, `a dot ${d.toFixed(2)} rad off the outward direction`);
+  }
   assert.equal(sorting.dots.find(d => d.slug === 's1').tone, 'today');
   assert.equal(impl.dots[0].tone, 'mid', 'older solves are dimmer');
 });

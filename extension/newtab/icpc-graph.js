@@ -1,14 +1,16 @@
 // The ICPC graph: the curriculum drawn the way the practice ring is.
 //
 //   oval       the count in the middle, topics as arcs around the outside
-//              (labelled, like the ring's), faint rings for depth; it fills
-//              the page's width, like the practice ring
+//              (labelled, like the ring's); it fills the page's width, like
+//              the practice ring. No rings are drawn: distance from the
+//              middle is depth (basics inside), and the units say so themselves
 //   nodes      the curriculum's units: each in its topic's arc, on the ring
 //              for how many units it builds on (basics inside, the hardest
 //              outside), linked to the units it builds on
-//   blooms     every problem you solve toward a unit is a small dot around
-//              it, laid out in a sunflower spiral, coloured by topic and
-//              brighter when recent: each unit grows as you work on it
+//   branches   every problem you solve toward a unit is a small dot fanning
+//              out from it, away from the middle, linked to the solve nearest
+//              it, coloured by topic and brighter when recent: each unit
+//              grows a little plume as you work on it
 //   fog        units you can't start yet are faint specks, so you see the
 //              shape of what's ahead; the ones opening next are dotted
 //
@@ -17,7 +19,6 @@
 // (mountGraph); tested in tests/icpc-graph.test.js.
 
 const TAU = Math.PI * 2;
-const GOLDEN = Math.PI * (3 - Math.sqrt(5));     // the sunflower's turn
 const DOT = 2.3, STEP = 3.5;                      // bloom dot radius, spiral spacing (scaled up on big pages)
 const DAY = 864e5;
 
@@ -29,8 +30,15 @@ export function depths(units) {
   return d;
 }
 
-/** How far a unit's bloom reaches for n dots. */
-export const bloomRadius = (n, k = 1) => (n ? (DOT + 1 + STEP * Math.sqrt(n)) * k : 0);
+const FAN = 1.15;                                 // how wide a unit's branches fan out (radians each side)
+/** How far a unit's branches reach for n solves. */
+export const bloomRadius = (n, k = 1) => (n ? (DOT + 4 + STEP * 1.35 * Math.sqrt(n)) * k * 1.15 : 0);
+/** A fixed number in [0, 1) for a string (the same problem always lands in the same spot). */
+export function jitter(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619);
+  return ((h >>> 0) % 10007) / 10007;
+}
 
 /**
  * Pure layout.
@@ -115,14 +123,25 @@ export function graphLayout(units, topics, statusOf, { width, height, now = Date
     nodes.forEach((n, i) => { n.x += (home[i][0] - n.x) * 0.12; n.y += (home[i][1] - n.y) * 0.12; });
   }
 
-  // blooms: a sunflower spiral around each node, oldest solve in the middle
+  // branches: each solve is a dot fanning out from its unit, away from the
+  // middle, linked to the solve nearest it (or the unit), like the practice
+  // ring's "built on" links. A small, fixed jitter per problem keeps it from
+  // packing into rows.
   for (const n of nodes) {
     const solved = n.unit.solved || [];
-    const turn = (n.key.length * 0.7) % TAU;               // each bloom starts at its own angle
+    const out = Math.atan2(n.y - cy, n.x - cx);
+    const pts = [{ x: n.x, y: n.y }];
     solved.forEach((s, k) => {
-      const rr = (DOT + 1 + STEP * Math.sqrt(k + 0.5)) * scale, aa = turn + k * GOLDEN;
+      const j1 = jitter(s.slug), j2 = jitter(`${s.slug}~`);
+      const frac = ((k * 0.6180339887) % 1) * 2 - 1;          // across the fan, evenly but not in rows
+      const aa = out + frac * FAN + (j1 - 0.5) * 0.4;
+      const rr = (DOT + 4 + STEP * 1.35 * Math.sqrt(k + 1)) * scale * (0.85 + 0.3 * j2);
+      const x = n.x + Math.cos(aa) * rr, y = n.y + Math.sin(aa) * rr;
+      let p = pts[0], pd = Infinity;
+      for (const q of pts) { const dd = (q.x - x) ** 2 + (q.y - y) ** 2; if (dd < pd) { pd = dd; p = q; } }
+      pts.push({ x, y });
       const age = now - (s.t || 0);
-      n.dots.push({ ...s, x: n.x + Math.cos(aa) * rr, y: n.y + Math.sin(aa) * rr,
+      n.dots.push({ ...s, x, y, px: p.x, py: p.y,
                     tone: !s.t ? 'old' : age < DAY ? 'today' : age < 7 * DAY ? 'recent' : age < 60 * DAY ? 'mid' : 'old' });
     });
   }
@@ -187,22 +206,6 @@ export function mountGraph(root, { onUnit, onOpen } = {}) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
     if (!L) return;
-    // depth rings, barely there, like the practice ring's: out to one past
-    // the furthest unit you can see, so the circle widens as you get further;
-    // beyond that, one faint edge
-    const reach = Math.max(0, ...L.nodes.filter(n => n.status !== 'locked').map(n => n.depth));
-    ctx.save();
-    ctx.strokeStyle = 'rgba(206,210,217,0.12)';
-    ctx.setLineDash([2, 7]);
-    let lastR = -Infinity;
-    L.rings.forEach((r, k) => {
-      if (k > reach + 1 || (r - lastR) * L.ry < 22) return; // close rings near the edge would read as a band
-      ctx.beginPath(); ctx.ellipse(L.cx, L.cy, r * L.rx, r * L.ry, 0, 0, TAU); ctx.stroke();
-      lastR = r;
-    });
-    ctx.strokeStyle = 'rgba(206,210,217,0.06)';
-    ctx.beginPath(); ctx.ellipse(L.cx, L.cy, L.rx + 8, L.ry + 8, 0, 0, TAU); ctx.stroke();
-    ctx.restore();
 
     // links: within a topic clearly, across topics faintly
     const solid = new Path2D(), across = new Path2D(), faint = new Path2D(), lit = new Path2D();
@@ -216,9 +219,22 @@ export function mountGraph(root, { onUnit, onOpen } = {}) {
     ctx.save(); ctx.setLineDash([1.5, 4]); ctx.strokeStyle = 'rgba(206,210,217,0.16)'; ctx.stroke(faint); ctx.restore();
     ctx.lineWidth = 1.3; ctx.strokeStyle = 'rgba(235,238,242,0.85)'; ctx.stroke(lit);
 
-    // blooms: one fill per (topic, tone); new dots pop in
+    // branches: each solve's thin link back toward its unit, in the unit's colour
     const k = popIn ? Math.min(1, (t - popIn.start) / popIn.ms) : 1;
     const ease = 1 - (1 - k) ** 3;
+    ctx.lineWidth = 0.8;
+    for (const n of L.nodes) {
+      if (!n.dots.length) continue;
+      const p = new Path2D();
+      for (const dt of n.dots) {
+        const f = popIn?.fresh.has(dt.slug + '|' + n.key) ? ease : 1;
+        p.moveTo(dt.px, dt.py);
+        p.lineTo(dt.px + (dt.x - dt.px) * f, dt.py + (dt.y - dt.py) * f);
+      }
+      ctx.strokeStyle = hsla(n.hue, 40, 62, hover?.node === n ? 0.6 : 0.28);
+      ctx.stroke(p);
+    }
+    // the solves: one fill per (topic, tone); new ones pop in
     for (const n of L.nodes) {
       if (!n.dots.length) continue;
       for (const tone of ['old', 'mid', 'recent', 'today']) {
