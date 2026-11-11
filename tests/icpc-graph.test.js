@@ -64,6 +64,20 @@ test('solves branch out from their unit: one dot each, linked back, fanning away
   assert.equal(impl.dots[0].tone, 'mid', 'older solves are dimmer');
 });
 
+test('the web: a problem using two techniques is one dot, linked to the other unit', () => {
+  const both = [...solves, cf('g1', 1500, ['dp', 'graphs'], NOW - 864e5)];
+  const st = curriculumState(both);
+  const by = Object.fromEntries(st.units.map(u => [u.key, u]));
+  const G = graphLayout(st.units, ICPC_TOPICS, (u) => unitStatus(u, by, st.current), { width: 1200, height: 800, now: NOW });
+  const holders = G.nodes.filter(n => n.dots.some(d => d.slug === 'g1'));
+  assert.equal(holders.length, 1, 'drawn once');
+  const users = st.units.filter(u => u.solved.some(x => x.slug === 'g1')).map(u => u.key);
+  assert.ok(users.length >= 2, `counts toward ${users.join(', ')}`);
+  const links = G.web.filter(w => w.dot.slug === 'g1');
+  assert.equal(links.length, users.length - 1, 'one link to each other unit it counts toward');
+  assert.ok(links.every(w => w.from === holders[0] && users.includes(w.to.key)));
+});
+
 test('status and links: done, now, fog ahead; links only into units you can see', () => {
   assert.equal(node('impl').status, 'done');
   assert.ok(['now', 'open'].includes(node('sorting').status));

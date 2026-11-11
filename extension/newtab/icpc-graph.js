@@ -11,6 +11,9 @@
 //              out from it, away from the middle, linked to the solve nearest
 //              it, coloured by topic and brighter when recent: each unit
 //              grows a little plume as you work on it
+//   web        a problem that uses several techniques links its dot to every
+//              other unit it counts toward, bowing through the middle like
+//              the ring's cross-topic links: varied practice makes a dense web
 //   fog        units you can't start yet are faint specks, so you see the
 //              shape of what's ahead; the ones opening next are dotted
 //
@@ -84,6 +87,20 @@ export function graphLayout(units, topics, statusOf, { width, height, now = Date
     return sec;
   });
 
+  // each solved problem lives in one unit, the one whose band is centred
+  // nearest its rating; the other units it counts toward get a link instead
+  const homeOf = new Map();                              // slug -> unit key
+  const usedBy = new Map();                              // slug -> [unit keys]
+  for (const u of list) {
+    for (const s of u.solved || []) {
+      (usedBy.get(s.slug) || usedBy.set(s.slug, []).get(s.slug)).push(u.key);
+      const cur = homeOf.get(s.slug);
+      const fit = (x) => Math.abs((x.band[0] + x.band[1]) / 2 - (s.rating ?? (x.band[0] + x.band[1]) / 2));
+      if (!cur || fit(u) < fit(list.find(x => x.key === cur))) homeOf.set(s.slug, u.key);
+    }
+  }
+  const homeSolved = (u) => (u.solved || []).filter(s => homeOf.get(s.slug) === u.key);
+
   // nodes: on their depth's ring, spread across their topic's arc
   const nodes = [];
   for (const sec of sectors) {
@@ -98,7 +115,7 @@ export function graphLayout(units, topics, statusOf, { width, height, now = Date
         const ang = sec.start + sec.span * (i + 0.5) / us.length + sway;
         const rn = rings[Number(k)];
         const status = statusOf(u);
-        const solved = u.solved || [];
+        const solved = homeSolved(u);
         nodes.push({ key: u.key, unit: u, status, hue: sec.hue, ang, rn, depth: Number(k),
                      x: cx + Math.cos(ang) * rn * rx, y: cy + Math.sin(ang) * rn * ry,
                      bloom: bloomRadius(solved.length, scale), dots: [] });
@@ -128,7 +145,7 @@ export function graphLayout(units, topics, statusOf, { width, height, now = Date
   // ring's "built on" links. A small, fixed jitter per problem keeps it from
   // packing into rows.
   for (const n of nodes) {
-    const solved = n.unit.solved || [];
+    const solved = homeSolved(n.unit);
     const out = Math.atan2(n.y - cy, n.x - cx);
     const pts = [{ x: n.x, y: n.y }];
     solved.forEach((s, k) => {
@@ -153,7 +170,17 @@ export function graphLayout(units, topics, statusOf, { width, height, now = Date
     if (n.status === 'locked') continue;
     for (const k of n.unit.after) if (at[k]) links.push({ a: at[k], b: n, faint: n.status === 'next', across: at[k].unit.topic !== n.unit.topic });
   }
-  return { cx, cy, rx, ry, k: scale, R, r0, rings, sectors, nodes, links };
+  // the web: a problem that uses several techniques links its dot to each
+  // other unit it counts toward (DP on trees: DP to trees)
+  const web = [];
+  for (const n of nodes) {
+    for (const dt of n.dots) {
+      for (const key of usedBy.get(dt.slug) || []) {
+        if (key !== n.key && at[key]) web.push({ dot: dt, from: n, to: at[key], across: at[key].unit.topic !== n.unit.topic });
+      }
+    }
+  }
+  return { cx, cy, rx, ry, k: scale, R, r0, rings, sectors, nodes, links, web };
 }
 
 // ---------------------------------------------------------------- canvas ----
@@ -206,6 +233,26 @@ export function mountGraph(root, { onUnit, onOpen } = {}) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
     if (!L) return;
+
+    // the web: problems that use several techniques, linking their units;
+    // curves bow through the middle like the practice ring's cross-topic
+    // links, so mixed practice reads as a dense web. A hovered unit's light up.
+    const webAll = new Path2D(), webOn = new Path2D();
+    for (const w of L.web) {
+      const on = hover?.node && (w.from === hover.node || w.to === hover.node);
+      const p = on ? webOn : webAll;
+      const bow = w.across ? 0.35 : 0.8;                 // across topics: through the middle
+      const ma = Math.atan2(Math.sin(w.from.ang) + Math.sin(w.to.ang), Math.cos(w.from.ang) + Math.cos(w.to.ang));
+      const mr = Math.min(w.from.rn, w.to.rn) * bow;
+      p.moveTo(w.dot.x, w.dot.y);
+      p.quadraticCurveTo(L.cx + Math.cos(ma) * mr * L.rx, L.cy + Math.sin(ma) * mr * L.ry, w.to.x, w.to.y);
+    }
+    ctx.lineWidth = 0.7;
+    ctx.strokeStyle = 'rgba(206,210,217,0.075)';
+    ctx.stroke(webAll);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(235,238,242,0.5)';
+    ctx.stroke(webOn);
 
     // links: within a topic clearly, across topics faintly
     const solid = new Path2D(), across = new Path2D(), faint = new Path2D(), lit = new Path2D();
