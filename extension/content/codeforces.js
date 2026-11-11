@@ -1,7 +1,8 @@
 // The Codeforces companion, like the LeetCode one.
 //
 //   problem page   a small bar: how long since you opened the problem (a
-//                  sitting ends after 3 hours away), and "template", which
+//                  sitting ends after 3 hours away; click it to restart),
+//                  and "template", which
 //                  copies a starting file (Python for PyPy, or C++: Options)
 //                  with the samples at the bottom (lib/cf-template.js)
 //   submitting     spotted from the problem page's sidebar, the submit page,
@@ -50,7 +51,7 @@
     bar = document.createElement('div');
     bar.id = 'lcanki-cf';
     bar.innerHTML = `
-      <span class="lcf-clock" title="Time since you opened this problem"></span>
+      <button type="button" class="lcf-clock" title="Time on this problem. Click to restart the clock" aria-label="Restart the clock"><span class="lcf-ico" aria-hidden="true"><i>◷</i><i>↺</i></span> <span class="lcf-t"></span></button>
       <button type="button" class="lcf-template" title="Copy a starting file with the samples">template</button>
       <span class="lcf-status" hidden></span>
       <button type="button" class="lcf-hide" title="Hide" aria-label="Hide">×</button>`;
@@ -81,10 +82,22 @@
     for (const [k, v] of Object.entries(all)) if (now - (v.seen || v.at) > 7 * 864e5) delete all[k];
     try { await chrome.storage.local.set({ [OPENED_KEY]: all }); } catch (e) { /* extension reloaded */ }
     ensureBar();
-    const clock = bar.querySelector('.lcf-clock');
-    const tick = () => { clock.textContent = `◷ ${fmt(Date.now() - o.at)}`; };
+    const clock = bar.querySelector('.lcf-clock .lcf-t');
+    const tick = () => { clock.textContent = fmt(Date.now() - o.at); };
     tick();
     setInterval(tick, 30e3);
+    // restart: got distracted, or set things up first. The Accepted card's
+    // time counts from here too (background.js reads cfOpened.at).
+    bar.querySelector('.lcf-clock').addEventListener('click', async () => {
+      const t = Date.now();
+      o = { at: t, seen: t };
+      tick();
+      try {
+        const cur = (await chrome.storage.local.get(OPENED_KEY))[OPENED_KEY] || {};
+        cur[prob.slug] = o;
+        await chrome.storage.local.set({ [OPENED_KEY]: cur });
+      } catch (e) { /* extension reloaded */ }
+    });
     // still here: keep the sitting going while the tab is open and seen
     setInterval(async () => {
       if (document.visibilityState !== 'visible') return;

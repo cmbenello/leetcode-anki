@@ -7,7 +7,10 @@
 }
 #lcanki-cf[hidden], #lcanki-cf-card[hidden], #lcanki-cf .lcf-status[hidden] { display: none !important; }
 #lcanki-cf { right: 18px; bottom: 18px; padding: 6px 8px 6px 12px; border-radius: 999px; }
-#lcanki-cf .lcf-clock { font-variant-numeric: tabular-nums; color: #aab2bd; }
+#lcanki-cf .lcf-clock { font-variant-numeric: tabular-nums; }
+#lcanki-cf .lcf-ico i { font-style: normal; display: inline-block; width: 1em; text-align: center; }
+#lcanki-cf .lcf-ico i + i, #lcanki-cf .lcf-clock:hover .lcf-ico i:first-child { display: none; }
+#lcanki-cf .lcf-clock:hover .lcf-ico i + i { display: inline-block; }
 #lcanki-cf button { all: unset; cursor: pointer; color: #aab2bd; padding: 2px 8px; border-radius: 999px; }
 #lcanki-cf button:hover { color: #fff; background: rgba(255, 255, 255, 0.08); }
 #lcanki-cf .lcf-template { border: 1px solid rgba(255, 255, 255, 0.14); }
