@@ -1271,7 +1271,7 @@ async function getToday({ swap = null } = {}) {
     current: state.current.map(k => ({ key: k, label: state.units.find(u => u.key === k)?.label || k })),
     units: state.units.map(u => ({ key: u.key, label: u.label, short: u.short, topic: u.topic, band: u.band, after: u.after,
                                    n: u.n, top: u.top, need: u.need, done: u.done, open: u.open, last: u.last,
-                                   drill: !!u.drill, why: u.why || null })),
+                                   drill: !!u.drill, why: u.why || null, solved: u.solved })),
     topics: ICPC_TOPICS,
     coach: { ...(await coachSummary(coach)), links: coachLinks(ls, items) },
   };

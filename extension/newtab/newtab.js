@@ -2,7 +2,7 @@ import { getCards, getSettings, setSettings } from '../lib/storage.js';
 import { dayKey, dayKeyMs, computeStreak } from '../lib/dates.js';
 import { mountGrowth } from './growth.js';
 import { skillTree, unitStatus, ICPC_TOPICS } from '../lib/curriculum.js';
-import { mountMap } from './map.js';
+import { mountGraph } from './icpc-graph.js';
 
 // Where problem links go: LeetCode, or NeetCode's page when one exists.
 let openOn = 'leetcode';
@@ -389,14 +389,14 @@ async function loadToday(swap = null) {
 // 53-unit tree is folded away behind "full path".
 let pathOpen = false;
 try { pathOpen = localStorage.getItem('lcanki.path') === 'open'; } catch (e) { /* storage blocked */ }
-// the map of the curriculum (newtab/map.js): drawn only while it's on
-// screen, so its grow-in animation is something you actually see
-const icMap = mountMap($('#icpc-map'), {
+// the curriculum as a graph, drawn like the practice ring (newtab/icpc-graph.js):
+// drawn only while it's on screen, so new dots pop in where you can see them
+const icMap = mountGraph($('#icpc-map'), {
   onUnit: async (unit) => {
     const r = await send('getUnitPicks', { unit, k: 3 });
     return r?.ok ? r.recs.map(x => ({ ...x, href: x.site === 'leetcode' ? problemHref(x.url, null) : x.url })) : [];
   },
-  onOpen: (rec) => { location.href = rec.href || rec.url; },
+  onOpen: (rec) => { location.href = rec.href || (rec.site === 'leetcode' ? problemHref(rec.url, null) : rec.url); },
 });
 let mapData = null;
 function renderIcpc(r) {

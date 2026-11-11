@@ -213,7 +213,9 @@ export function curriculumState(solves, { drills = [], need = {}, focus = null }
     const target = need[u.key] ?? u.need ?? NEED;
     const topNeed = u.drill ? 0 : Math.min(TOP_NEED, target);
     out[u.key] = { ...u, n: list.length, top, need: target, done: list.length >= target && top >= topNeed,
-                   last: list.reduce((m, s) => Math.max(m, s.t), 0) || null };
+                   last: list.reduce((m, s) => Math.max(m, s.t), 0) || null,
+                   // the solves themselves, oldest first (the ICPC graph draws one dot each)
+                   solved: list.sort((a, b) => a.t - b.t).map(s => ({ slug: s.slug, t: s.t, title: s.title, url: s.url, site: s.site, rating: s.rating })) };
   }
   for (const u of UNITS) out[u.key].open = u.after.every(k => out[k].done);
   for (const d of drills) out[d.key].open = true;          // the coach opened it

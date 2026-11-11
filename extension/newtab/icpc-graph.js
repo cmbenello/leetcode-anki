@@ -1,0 +1,421 @@
+// The ICPC graph: the curriculum drawn the way the practice ring is.
+//
+//   circle     the count in the middle, topics as arcs around the outside
+//              (labelled, like the ring's), faint rings for depth
+//   nodes      the curriculum's units: each in its topic's arc, on the ring
+//              for how many units it builds on (basics inside, the hardest
+//              outside), linked to the units it builds on
+//   blooms     every problem you solve toward a unit is a small dot around
+//              it, laid out in a sunflower spiral, coloured by topic and
+//              brighter when recent: each unit grows as you work on it
+//   fog        units you can't start yet are faint specks, so you see the
+//              shape of what's ahead; the ones opening next are dotted
+//
+// Only dots that are new since you last looked pop in (quickly); the rest
+// is drawn at once. Pure layout (graphLayout) plus a canvas renderer
+// (mountGraph); tested in tests/icpc-graph.test.js.
+
+const TAU = Math.PI * 2;
+const GOLDEN = Math.PI * (3 - Math.sqrt(5));     // the sunflower's turn
+const DOT = 2.3, STEP = 3.5;                      // bloom dot radius, spiral spacing
+const DAY = 864e5;
+
+/** How many units each unit builds on, in the longest chain (0 for the root). */
+export function depths(units) {
+  const by = Object.fromEntries(units.map(u => [u.key, u])), d = {};
+  const f = (u) => (d[u.key] ??= u.after.length ? 1 + Math.max(...u.after.map(k => (by[k] ? f(by[k]) : 0))) : 0);
+  units.forEach(f);
+  return d;
+}
+
+/** How far a unit's bloom reaches for n dots. */
+export const bloomRadius = (n) => (n ? DOT + 1 + STEP * Math.sqrt(n) : 0);
+
+/**
+ * Pure layout.
+ * units: [{ key, topic, after, band, solved?: [{ slug, t, ... }] }]   topics: [{ key, label, hue }]
+ * statusOf(unit) → 'done' | 'now' | 'open' | 'next' | 'locked'
+ * → { cx, cy, R, r0, rings: [r], sectors: [{ key, label, hue, start, span, mid, done, total }],
+ *     nodes: [{ key, unit, status, hue, x, y, ang, r, bloom, dots: [{ x, y, slug, t, ... }] }], links: [{ a, b, faint }] }
+ */
+export function graphLayout(units, topics, statusOf, { width, height, now = Date.now() } = {}) {
+  const cx = width / 2, cy = height / 2;
+  const R = Math.min(width, height) / 2 - 56;            // room outside for the arc labels
+  const r0 = Math.max(64, R * 0.2);                      // the middle, for the count
+  const list = units.filter(u => !u.drill);
+  const d = depths(list);
+  const maxD = Math.max(1, ...list.map(u => d[u.key]));
+  // ring k's radius: each depth gets room in proportion to how many units it
+  // holds (the inner rings hold the most), equal area per unit
+  const rings = [];
+  let cum = 0;
+  const N = list.length;
+  for (let k = 0; k <= maxD; k++) {
+    const nk = list.filter(u => d[u.key] === k).length;
+    const r2 = (f) => Math.sqrt(r0 * r0 + (R * R - r0 * r0) * f);
+    rings.push((r2(cum / N) + r2((cum + nk) / N)) / 2);
+    cum += nk;
+  }
+
+  // arcs: each topic a slice sized by its units, in the curriculum's topic order
+  const GAP = 0.05;
+  const order = topics.filter(t => list.some(u => u.topic === t.key));
+  const usable = TAU - GAP * order.length;
+  let a = -Math.PI / 2 + GAP / 2;
+  const sectors = order.map(t => {
+    const mine = list.filter(u => u.topic === t.key);
+    const span = usable * mine.length / list.length;
+    const sec = { key: t.key, label: t.label, hue: t.hue, start: a, span, mid: a + span / 2,
+                  done: mine.filter(u => statusOf(u) === 'done').length, total: mine.length };
+    a += span + GAP;
+    return sec;
+  });
+
+  // nodes: on their depth's ring, spread across their topic's arc
+  const nodes = [];
+  for (const sec of sectors) {
+    const mine = list.filter(u => u.topic === sec.key);
+    const layers = {};
+    for (const u of mine) (layers[d[u.key]] ??= []).push(u);
+    for (const [k, us] of Object.entries(layers)) {
+      us.sort((p, q) => p.band[0] - q.band[0] || (p.key < q.key ? -1 : 1));
+      us.forEach((u, i) => {
+        // a small sway between rings keeps the circle from looking ruled
+        const sway = (Number(k) % 2 ? 0.18 : -0.18) * sec.span / Math.max(2, us.length + 1);
+        const ang = sec.start + sec.span * (i + 0.5) / us.length + sway;
+        const r = rings[Number(k)];
+        const status = statusOf(u);
+        const solved = u.solved || [];
+        nodes.push({ key: u.key, unit: u, status, hue: sec.hue, ang, r, depth: Number(k),
+                     x: cx + Math.cos(ang) * r, y: cy + Math.sin(ang) * r,
+                     bloom: bloomRadius(solved.length), dots: [] });
+      });
+    }
+  }
+
+  // nudge apart blooms that would touch, a few gentle rounds, each node
+  // pulled back toward its own spot so the rings still read
+  const home = nodes.map(n => [n.x, n.y]);
+  for (let it = 0; it < 24; it++) {
+    for (let i = 0; i < nodes.length; i++) {
+      for (let j = i + 1; j < nodes.length; j++) {
+        const p = nodes[i], q = nodes[j];
+        const need = Math.max(p.bloom, 7) + Math.max(q.bloom, 7) + 10;
+        const dx = q.x - p.x, dy = q.y - p.y, dist = Math.hypot(dx, dy) || 0.01;
+        if (dist >= need) continue;
+        const push = (need - dist) / 2 * 0.5, ux = dx / dist, uy = dy / dist;
+        p.x -= ux * push; p.y -= uy * push; q.x += ux * push; q.y += uy * push;
+      }
+    }
+    nodes.forEach((n, i) => { n.x += (home[i][0] - n.x) * 0.12; n.y += (home[i][1] - n.y) * 0.12; });
+  }
+
+  // blooms: a sunflower spiral around each node, oldest solve in the middle
+  for (const n of nodes) {
+    const solved = n.unit.solved || [];
+    const turn = (n.key.length * 0.7) % TAU;               // each bloom starts at its own angle
+    solved.forEach((s, k) => {
+      const rr = DOT + 1 + STEP * Math.sqrt(k + 0.5), aa = turn + k * GOLDEN;
+      const age = now - (s.t || 0);
+      n.dots.push({ ...s, x: n.x + Math.cos(aa) * rr, y: n.y + Math.sin(aa) * rr,
+                    tone: !s.t ? 'old' : age < DAY ? 'today' : age < 7 * DAY ? 'recent' : age < 60 * DAY ? 'mid' : 'old' });
+    });
+  }
+
+  // links: into every unit you can see, from what it builds on
+  const at = Object.fromEntries(nodes.map(n => [n.key, n]));
+  const links = [];
+  for (const n of nodes) {
+    if (n.status === 'locked') continue;
+    for (const k of n.unit.after) if (at[k]) links.push({ a: at[k], b: n, faint: n.status === 'next', across: at[k].unit.topic !== n.unit.topic });
+  }
+  return { cx, cy, R, r0, rings, sectors, nodes, links };
+}
+
+// ---------------------------------------------------------------- canvas ----
+const hsla = (h, s, l, a) => `hsla(${h}, ${s}%, ${l}%, ${a})`;
+const TONE = { old: [58, 0.6], mid: [64, 0.75], recent: [70, 0.9], today: [78, 1] };
+const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+
+function linkPath(path, L, a, b) {
+  // a gentle curve, bowed a little toward the middle, like the ring's links;
+  // a link between far-apart units bows less, so it doesn't cut across the centre
+  const ma = Math.atan2(Math.sin(a.ang) + Math.sin(b.ang), Math.cos(a.ang) + Math.cos(b.ang));
+  let gap = Math.abs(a.ang - b.ang) % TAU; if (gap > Math.PI) gap = TAU - gap;
+  const mr = Math.min(Math.hypot(a.x - L.cx, a.y - L.cy), Math.hypot(b.x - L.cx, b.y - L.cy)) * (gap > 1.2 ? 1.02 : 0.92);
+  path.moveTo(a.x, a.y);
+  path.quadraticCurveTo(L.cx + Math.cos(ma) * mr, L.cy + Math.sin(ma) * mr, b.x, b.y);
+}
+
+/** Mount the graph. Returns { update({ units, current, topics, statusOf, done, total, week }), refresh() }. */
+export function mountGraph(root, { onUnit, onOpen } = {}) {
+  root.innerHTML = `
+    <div class="map-stage">
+      <canvas class="map-canvas"></canvas>
+      <div class="map-hub"><b class="map-done">0</b><span class="map-total"></span><span class="map-week"></span></div>
+      <div class="map-tip" hidden></div>
+      <div class="map-picks" hidden></div>
+    </div>`;
+  const stage = root.querySelector('.map-stage');
+  const canvas = root.querySelector('.map-canvas');
+  const tip = root.querySelector('.map-tip');
+  const picks = root.querySelector('.map-picks');
+  let data = null, L = null, W = 0, H = 0, dpr = 1, hover = null, popIn = null;
+  const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const SEEN = 'lcanki.graphSeen';               // the solves already drawn last time
+  let seen = null;
+  try { seen = new Set(JSON.parse(localStorage.getItem(SEEN) || 'null') || []); } catch (e) { seen = null; }
+
+  function size() {
+    W = Math.min(stage.clientWidth || 1000, 1300);
+    H = Math.round(Math.min(Math.max(W * 0.66, 520), 820));
+    dpr = Math.min(2, devicePixelRatio || 1);
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    canvas.style.width = `${W}px`; canvas.style.height = `${H}px`;
+    stage.style.height = `${H}px`;
+  }
+
+  function draw(t = performance.now()) {
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    if (!L) return;
+    // depth rings, barely there, like the practice ring's: out to one past
+    // the furthest unit you can see, so the circle widens as you get further;
+    // beyond that, one faint edge
+    const reach = Math.max(0, ...L.nodes.filter(n => n.status !== 'locked').map(n => n.depth));
+    ctx.save();
+    ctx.strokeStyle = 'rgba(206,210,217,0.12)';
+    ctx.setLineDash([2, 7]);
+    let lastR = -Infinity;
+    L.rings.forEach((r, k) => {
+      if (k > reach + 1 || r - lastR < 22) return;          // close rings near the edge would read as a band
+      ctx.beginPath(); ctx.arc(L.cx, L.cy, r, 0, TAU); ctx.stroke();
+      lastR = r;
+    });
+    ctx.strokeStyle = 'rgba(206,210,217,0.06)';
+    ctx.beginPath(); ctx.arc(L.cx, L.cy, L.R + 8, 0, TAU); ctx.stroke();
+    ctx.restore();
+
+    // links: within a topic clearly, across topics faintly
+    const solid = new Path2D(), across = new Path2D(), faint = new Path2D(), lit = new Path2D();
+    for (const l of L.links) {
+      const on = hover?.node && (l.a === hover.node || l.b === hover.node);
+      linkPath(on ? lit : l.faint ? faint : l.across ? across : solid, L, l.a, l.b);
+    }
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(206,210,217,0.24)'; ctx.stroke(solid);
+    ctx.strokeStyle = 'rgba(206,210,217,0.1)'; ctx.stroke(across);
+    ctx.save(); ctx.setLineDash([1.5, 4]); ctx.strokeStyle = 'rgba(206,210,217,0.16)'; ctx.stroke(faint); ctx.restore();
+    ctx.lineWidth = 1.3; ctx.strokeStyle = 'rgba(235,238,242,0.85)'; ctx.stroke(lit);
+
+    // blooms: one fill per (topic, tone); new dots pop in
+    const k = popIn ? Math.min(1, (t - popIn.start) / popIn.ms) : 1;
+    const ease = 1 - (1 - k) ** 3;
+    for (const n of L.nodes) {
+      if (!n.dots.length) continue;
+      for (const tone of ['old', 'mid', 'recent', 'today']) {
+        const [l, al] = TONE[tone];
+        const p = new Path2D();
+        let any = false;
+        for (const dt of n.dots) {
+          if (dt.tone !== tone) continue;
+          const isNew = popIn?.fresh.has(dt.slug + '|' + n.key);
+          const r = DOT * (isNew ? ease : 1);
+          if (r < 0.2) continue;
+          p.moveTo(dt.x + r, dt.y); p.arc(dt.x, dt.y, r, 0, TAU);
+          any = true;
+        }
+        if (!any) continue;
+        ctx.fillStyle = hsla(n.hue, 50, l, al);
+        ctx.fill(p);
+      }
+    }
+
+    // unit nodes
+    for (const n of L.nodes) {
+      const on = hover?.node === n;
+      ctx.beginPath();
+      if (n.status === 'locked') {
+        ctx.arc(n.x, n.y, on ? 3 : 1.8, 0, TAU);
+        ctx.fillStyle = `rgba(206,210,217,${on ? 0.5 : 0.22})`;
+        ctx.fill();
+        continue;
+      }
+      const r = n.status === 'now' ? 6 : n.status === 'next' ? 3.6 : 4.6;
+      ctx.arc(n.x, n.y, on ? r + 1.5 : r, 0, TAU);
+      if (n.status === 'done') {
+        ctx.fillStyle = hsla(n.hue, 55, on ? 84 : 76, 1);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = 'rgba(23,24,27,0.9)';
+        ctx.fill();
+        ctx.lineWidth = n.status === 'now' ? 1.6 : 1.1;
+        ctx.setLineDash(n.status === 'next' ? [1.5, 2.5] : []);
+        ctx.strokeStyle = n.status === 'next' ? 'rgba(206,210,217,0.5)' : hsla(n.hue, 60, n.status === 'now' ? 80 : 68, 1);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        if (n.status === 'now') { ctx.beginPath(); ctx.arc(n.x, n.y, 1.8, 0, TAU); ctx.fillStyle = hsla(n.hue, 60, 80, 1); ctx.fill(); }
+      }
+    }
+
+    // names: units you've done or can work on, just outside their bloom.
+    // Placed in order of importance (yours now, then open, then done, then
+    // the rest); one that would overlap a name already placed is left for
+    // hover, so names never pile up.
+    ctx.textBaseline = 'middle';
+    const rank = { now: 0, open: 1, done: 2, next: 3, locked: 4 };
+    const placed = [];
+    const order = [...L.nodes].sort((p, q) => (hover?.node === q) - (hover?.node === p) || rank[p.status] - rank[q.status]);
+    for (const n of order) {
+      const on = hover?.node === n;
+      if (!on && (n.status === 'locked' || n.status === 'next')) continue;
+      const c = Math.cos(n.ang), s = Math.sin(n.ang);
+      const off = Math.max(n.bloom, 6) + 7;
+      const x = n.x + c * off, y = n.y + s * off;
+      const align = Math.abs(c) < 0.35 ? 'center' : c > 0 ? 'left' : 'right';
+      ctx.font = n.status === 'now' ? `600 12px ${FONT}` : `11.5px ${FONT}`;
+      const txt = n.unit.short || n.unit.label;
+      const yy = y + (Math.abs(c) < 0.35 ? s * 5 : 0);
+      const w = ctx.measureText(txt).width;
+      const x0 = align === 'left' ? x : align === 'right' ? x - w : x - w / 2;
+      const box = [x0 - 3, yy - 8, x0 + w + 3, yy + 8];
+      const clash = placed.some(b => !(box[2] < b[0] || box[0] > b[2] || box[3] < b[1] || box[1] > b[3]));
+      if (clash && !on && n.status !== 'now') continue;
+      placed.push(box);
+      ctx.textAlign = align;
+      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(23,24,27,0.9)';
+      ctx.strokeText(txt, x, yy);
+      ctx.fillStyle = n.status === 'now' || on ? 'rgba(240,242,245,0.98)' : n.status === 'done' ? 'rgba(206,210,217,0.6)' : 'rgba(225,228,233,0.85)';
+      ctx.fillText(txt, x, yy);
+    }
+
+    // topic arcs' names around the outside, like the ring's
+    ctx.font = `12.5px ${FONT}`;
+    for (const sec of L.sectors) {
+      const lr = L.R + 30, x = L.cx + Math.cos(sec.mid) * lr, y = L.cy + Math.sin(sec.mid) * lr;
+      const c = Math.cos(sec.mid);
+      ctx.textAlign = Math.abs(c) < 0.3 ? 'center' : c > 0 ? 'left' : 'right';
+      ctx.fillStyle = 'rgba(206,210,217,0.5)';
+      ctx.fillText(`${sec.label} ${sec.done}/${sec.total}`, x, y);
+    }
+    if (popIn && k < 1) requestAnimationFrame(draw);
+    else popIn = null;
+  }
+
+  // what's under the pointer: a unit (its node or bloom) or one solved problem
+  function hit(e) {
+    if (!L) return null;
+    const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    let best = null, bd = Infinity;
+    // a unit's own middle first (its node), then single dots, then the rest of its bloom
+    for (const n of L.nodes) {
+      const dd = Math.hypot(n.x - x, n.y - y);
+      if (dd < 7 && dd < bd) { bd = dd; best = { node: n }; }
+    }
+    if (best) return best;
+    for (const n of L.nodes) {
+      for (const dt of n.dots) {
+        const dd = Math.hypot(dt.x - x, dt.y - y);
+        if (dd < DOT + 2.5 && dd < bd) { bd = dd; best = { node: n, dot: dt }; }
+      }
+    }
+    if (best) return best;
+    for (const n of L.nodes) {
+      const dd = Math.hypot(n.x - x, n.y - y);
+      if (dd < Math.max(9, n.bloom + 2) && dd < bd) { bd = dd; best = { node: n }; }
+    }
+    return best;
+  }
+  function showTip(h, e) {
+    const n = h.node, u = n.unit, st = n.status;
+    tip.textContent = '';
+    const b = document.createElement('b');
+    const line = document.createElement('div');
+    const more = document.createElement('div'); more.className = 'map-tip-dim';
+    if (h.dot) {
+      b.textContent = h.dot.title || h.dot.slug;
+      line.textContent = `${h.dot.site === 'codeforces' ? `Codeforces ${h.dot.rating}` : 'LeetCode'} · ${u.short || u.label}`;
+      more.textContent = h.dot.t ? new Date(h.dot.t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
+    } else {
+      b.textContent = u.label;
+      const need = u.need ?? 5;
+      line.textContent = st === 'done' ? `done · ${u.n} solved` : st === 'now' || st === 'open' ? `${Math.min(u.n || 0, need)} of ${need} solved${st === 'now' ? ' · you’re on this' : ''}` : st === 'next' ? 'opens next' : 'ahead';
+      const after = u.after.map(k => data.units.find(x => x.key === k)).filter(x => x && !x.done).map(x => x.short || x.label);
+      more.textContent = st === 'next' || st === 'locked' ? (after.length ? `after ${after.join(' and ')}` : '') : 'click for problems to try';
+    }
+    tip.append(b, line);
+    if (more.textContent) tip.appendChild(more);
+    tip.hidden = false;
+    const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    const off = (stage.clientWidth - W) / 2;
+    tip.style.left = `${Math.min(stage.clientWidth - tip.offsetWidth - 6, off + x + 14)}px`;
+    tip.style.top = `${y - tip.offsetHeight - 12 < 0 ? y + 14 : y - tip.offsetHeight - 12}px`;
+  }
+  canvas.addEventListener('pointermove', (e) => {
+    const h = hit(e);
+    const changed = (h?.node || null) !== (hover?.node || null) || (h?.dot || null) !== (hover?.dot || null);
+    hover = h;
+    if (changed && !popIn) draw();
+    if (!h) { tip.hidden = true; canvas.style.cursor = 'default'; return; }
+    canvas.style.cursor = h.dot || (h.node.status !== 'locked' && h.node.status !== 'next') ? 'pointer' : 'default';
+    showTip(h, e);
+  });
+  canvas.addEventListener('pointerleave', () => { hover = null; tip.hidden = true; if (!popIn) draw(); });
+  canvas.addEventListener('click', async (e) => {
+    const h = hit(e);
+    if (!h) { picks.hidden = true; return; }
+    if (h.dot) { if (onOpen && h.dot.url) onOpen({ url: h.dot.url, site: h.dot.site }); return; }
+    const n = h.node;
+    if (n.status === 'locked' || n.status === 'next' || !onUnit) return;
+    tip.hidden = true;
+    const r = canvas.getBoundingClientRect(), off = (stage.clientWidth - W) / 2;
+    picks.style.left = `${Math.min(stage.clientWidth - 270, off + e.clientX - r.left + 10)}px`;
+    picks.style.top = `${Math.min(H - 120, e.clientY - r.top + 10)}px`;
+    picks.textContent = '';
+    const head = document.createElement('div'); head.className = 'map-tip-dim'; head.textContent = `${n.unit.short || n.unit.label} · try`;
+    const body = document.createElement('div'); body.textContent = 'finding some…';
+    picks.append(head, body);
+    picks.hidden = false;
+    const recs = (await onUnit(n.key)) || [];
+    body.textContent = '';
+    for (const x of recs) {
+      const a = document.createElement('a');
+      a.href = x.href || x.url;
+      a.textContent = x.title;
+      a.addEventListener('click', (ev) => { if (onOpen) { ev.preventDefault(); onOpen(x); } });
+      body.appendChild(a);
+    }
+    if (!recs.length) body.textContent = 'nothing new to try here';
+  });
+  document.addEventListener('pointerdown', (e) => { if (!picks.hidden && !picks.contains(e.target) && e.target !== canvas) picks.hidden = true; });
+
+  function render(animate) {
+    size();
+    L = graphLayout(data.units, data.topics, data.statusOf, { width: W, height: H });
+    root.querySelector('.map-done').textContent = data.done;
+    root.querySelector('.map-total').textContent = `of ${data.total} units`;
+    root.querySelector('.map-week').textContent = data.week ? `${data.week} solved this week` : '';
+    // pop in only what's new since last time (nothing the very first time: no long reveal)
+    const all = new Set();
+    for (const n of L.nodes) for (const dt of n.dots) all.add(dt.slug + '|' + n.key);
+    const fresh = seen ? new Set([...all].filter(x => !seen.has(x))) : new Set();
+    popIn = animate && !reduced && fresh.size ? { start: performance.now(), ms: 450, fresh } : null;
+    seen = all;
+    try { localStorage.setItem(SEEN, JSON.stringify([...all])); } catch (e) { /* fine */ }
+    draw();
+  }
+
+  let rt = 0;
+  addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (data && root.offsetParent) render(false); }, 150); });
+
+  return {
+    update(d) {
+      const sig = (x) => JSON.stringify([x.units.map(u => [u.key, u.n, u.done, u.open, (u.solved || []).length]), x.current]);
+      const changed = !data || sig(d) !== sig(data);
+      data = d;
+      if (changed || !L) render(true);
+    },
+    refresh() { if (data) render(false); },
+  };
+}
