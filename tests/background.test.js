@@ -527,24 +527,21 @@ test('LeetCode only by default: Codeforces is never fetched or used, and the pat
   }
 });
 
-test('what tripped you up: tagged on the rating just given, counted on Today, the coach and the check', async () => {
+test('what tripped you up: tagged on the rating just given, counted on Today and for the coach', async () => {
   freshStore();
   await acThenGrade({ peeked: false, hints: 0, failsBeforeAc: 1, failedRuns: 1, startedAt: Date.now() - 10 * 60e3 });
   assert.equal((await send({ kind: 'tagMistake', slug: 'two-sum', mistake: 'made-up' })).ok, false, 'only the six kinds');
   assert.equal((await send({ kind: 'tagMistake', slug: 'two-sum', mistake: 'edge' })).ok, true);
   assert.equal(store.cards['two-sum'].history.at(-1).mistake, 'edge');
   const acc = await send({ kind: 'getAccuracy' });
-  assert.ok(acc.ok && acc.kinds.length === 6 && acc.check === true);
+  assert.ok(acc.ok && acc.kinds.length === 6);
   assert.deepEqual(acc.week, { solves: 1, firstTry: 0, rate: 0 }, 'a wrong submission first: not first try');
   assert.deepEqual(acc.mistakes.map(m => [m.key, m.n]), [['edge', 1]]);
-  assert.equal(acc.usual, false, 'one tag: still the classic two');
   const t = await send({ kind: 'getToday' });
   assert.deepEqual(t.accuracy.mistakes.map(m => m.key), ['edge'], 'the new tab gets it with Today');
   store.cards['two-sum'].history.at(-1).t -= 31 * 60e3;
   assert.equal((await send({ kind: 'tagMistake', slug: 'two-sum', mistake: 'typo' })).ok, false, 'an old rating isn\'t retagged');
   assert.equal((await send({ kind: 'tagMistake', slug: 'never-seen', mistake: 'typo' })).ok, false);
-  store.settings = { ...(store.settings || {}), mistakeCheck: false };
-  assert.equal((await send({ kind: 'getAccuracy' })).check, false, 'the check can be turned off');
 });
 
 test('★ star: set on a held solve, kept through Esc or a rating, shown on the graph', async () => {

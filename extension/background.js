@@ -131,7 +131,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           break;
         }
         case 'getAccuracy': {
-          sendResponse({ ok: true, ...accuracy((await learnerState()).attempts), kinds: MISTAKES, check: (await getSettings()).mistakeCheck !== false });
+          sendResponse({ ok: true, ...accuracy((await learnerState()).attempts), kinds: MISTAKES });
           break;
         }
         case 'cfSubmitted': {

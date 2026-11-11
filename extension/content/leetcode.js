@@ -108,10 +108,10 @@
     onGrade(q, Number(e.key));
   }, true);
 
-  // ---------- mistakes: what tripped you up, and a check before submitting ----------
-  // lib/mistakes.js has the list and the numbers; the background sends both
-  // (getAccuracy), so this file doesn't keep its own copy.
-  let acc = null;                       // { kinds, watch, usual, check }
+  // ---------- mistakes: what tripped you up ----------
+  // lib/mistakes.js has the list; the background sends it (getAccuracy), so
+  // this file doesn't keep its own copy.
+  let acc = null;                       // { kinds, ... }
   function loadAccuracy() { send('getAccuracy').then((r) => { if (r?.ok) acc = r; }).catch(() => {}); }
   loadAccuracy();
 
@@ -181,32 +181,6 @@
     if (Number.isInteger(n) && n >= 1 && n <= (acc?.kinds?.length || 0)) { eat(e); if (!e.repeat) pickMiss(n - 1); }
   }, true);
   window.addEventListener('popstate', closeMiss);
-
-  // When your first Run of an attempt passes the samples (the moment a rushed
-  // Submit happens), a short check: your two usual slips, or the classic two
-  // until you've tagged a few. Once per attempt, gone after 9 seconds.
-  function showCheck() {
-    if (!acc?.watch?.length || acc.check === false || attempt?.checked) return;
-    if (attempt) attempt.checked = true;
-    document.getElementById('lcanki-check')?.remove();
-    const el = document.createElement('div');
-    el.id = 'lcanki-check';
-    el.setAttribute('role', 'status');
-    const h = document.createElement('div'); h.className = 'lcanki-check-h';
-    h.textContent = acc.usual ? 'Samples pass. Before you submit, your usual slips:' : 'Samples pass. Before you submit, check:';
-    el.appendChild(h);
-    for (const w of acc.watch) {
-      const row = document.createElement('div'); row.className = 'lcanki-check-row';
-      const b = document.createElement('b'); b.textContent = w.label;
-      row.append(b, document.createTextNode(` ${w.tip}`));
-      el.appendChild(row);
-    }
-    const x = document.createElement('button'); x.type = 'button'; x.className = 'lcanki-check-x'; x.setAttribute('aria-label', 'Close'); x.textContent = '×';
-    x.addEventListener('click', () => el.remove());
-    el.appendChild(x);
-    document.body.appendChild(el);
-    setTimeout(() => el.remove(), 9e3);
-  }
 
   // ---------- site adapters ----------
   // Single path regex matches both `/problems/<slug>` (LeetCode + NeetCode)
@@ -627,7 +601,7 @@
     const r = attempt.runs;
     r.n += 1;
     if (r.firstMs == null) r.firstMs = totalActiveMs();
-    if (outcome === 'pass') { if (r.firstPassMs == null) { r.firstPassMs = totalActiveMs(); showCheck(); } }
+    if (outcome === 'pass') { if (r.firstPassMs == null) r.firstPassMs = totalActiveMs(); }
     else if (outcome === 'wrong') r.wrong += 1;
     else if (outcome === 'compile') r.compile += 1;
     else r.errors += 1;

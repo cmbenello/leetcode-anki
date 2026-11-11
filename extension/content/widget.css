@@ -379,7 +379,7 @@
 #lcanki-root .lcanki-panel.lcanki-bar.lcanki-dragging { cursor: grabbing; }
 
 /* What tripped you up: after an Accepted that came after a miss. */
-#lcanki-miss, #lcanki-check {
+#lcanki-miss {
   position: fixed; right: 24px; bottom: 24px; z-index: 2147483647;
   font: 13px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   color: rgba(206, 210, 217, 0.9); background: #1c1d20;
@@ -391,10 +391,10 @@
 #lcanki-miss .lcanki-miss-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 9px; }
 #lcanki-miss .lcanki-miss-q { font-weight: 500; color: rgba(240, 242, 246, 0.96); }
 #lcanki-miss .lcanki-miss-sub { color: rgba(206, 210, 217, 0.5); font-size: 12px; flex: 1; }
-#lcanki-miss .lcanki-miss-x, #lcanki-check .lcanki-check-x {
+#lcanki-miss .lcanki-miss-x {
   background: none; border: 0; cursor: pointer; color: rgba(206, 210, 217, 0.45); font: 16px/1 inherit; padding: 2px 6px;
 }
-#lcanki-miss .lcanki-miss-x:hover, #lcanki-check .lcanki-check-x:hover { color: rgba(240, 242, 246, 0.95); }
+#lcanki-miss .lcanki-miss-x:hover { color: rgba(240, 242, 246, 0.95); }
 #lcanki-miss .lcanki-miss-keys { display: flex; flex-wrap: wrap; gap: 6px; }
 #lcanki-miss .lcanki-miss-k {
   display: inline-flex; align-items: center; gap: 7px; padding: 5px 10px 5px 5px; cursor: pointer;
@@ -409,9 +409,3 @@
 #lcanki-miss .lcanki-miss-deep { color: rgba(206, 210, 217, 0.6); }
 #lcanki-miss .lcanki-miss-k.on { background: rgba(240, 242, 246, 0.92); color: #17181b; }
 #lcanki-miss .lcanki-miss-k.on b { background: rgba(23, 24, 27, 0.12); }
-
-/* The check when your first Run passes the samples. */
-#lcanki-check { padding: 10px 34px 11px 16px; max-width: 380px; }
-#lcanki-check .lcanki-check-h { color: rgba(206, 210, 217, 0.55); font-size: 12px; margin-bottom: 4px; }
-#lcanki-check .lcanki-check-row b { font-weight: 500; color: rgba(240, 242, 246, 0.96); margin-right: 4px; }
-#lcanki-check .lcanki-check-x { position: absolute; top: 6px; right: 6px; }
