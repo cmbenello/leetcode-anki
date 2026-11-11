@@ -128,10 +128,15 @@ test('LeetCode only (the default): an interview coach, and a plan can\'t use a u
 test('the coach hears what tripped them up and their first-try rate', () => {
   const input = coachInput({ state: { units: [], current: [] },
     attempts: [{ title: 'Two Sum', site: 'leetcode', correct: 1, fails: 1, mistakes: ['edge case', 'typo'], t: NOW - 3600e3 },
-               { title: 'Clean', site: 'leetcode', correct: 1, fails: 0, mistakes: [], t: NOW - 1800e3 }],
+               { title: 'Clean', site: 'leetcode', correct: 1, fails: 0, mistakes: [], t: NOW - 1800e3 },
+               { title: 'Spiral', site: 'leetcode', correct: 0, accepted: true, peeked: true, fails: 0, t: NOW - 900e3 },
+               { title: 'Left', site: 'leetcode', correct: 0, accepted: false, fails: 2, t: NOW - 600e3 }],
     accuracy: { week: { rate: 0.7123 }, prev: { rate: null }, mistakes: [{ label: 'edge case', n: 3 }, { label: 'typo', n: 1 }] }, now: NOW });
   assert.deepEqual(input.recentAttempts[0].trippedUpBy, ['edge case', 'typo'], 'every slip they picked');
   assert.equal('trippedUpBy' in input.recentAttempts[1], false, 'left out when there were none');
+  assert.deepEqual([input.recentAttempts[2].solved, input.recentAttempts[2].peekedEditorial], [true, true],
+    'Accepted after a peek: solved, with the peek noted (not "gave up")');
+  assert.equal(input.recentAttempts[3].solved, false);
   assert.deepEqual(input.accuracy, { firstTryThisWeek: 0.71, firstTryLastWeek: null, trippedUpBy30Days: { 'edge case': 3, typo: 1 } });
   assert.match(COACH_SYSTEM, /what the student said tripped them up/);
   assert.equal(coachInput({ state: { units: [], current: [] } }).accuracy, undefined, 'nothing sent when there is nothing');

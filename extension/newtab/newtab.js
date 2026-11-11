@@ -482,7 +482,11 @@ function renderIcpc(r) {
     const e = document.createElement('i');
     e.className = h.frac == null ? 'c-none' : h.frac >= 1 ? 'c-full' : h.frac > 0 ? 'c-part' : 'c-zero';
     if (h.day === r.day) e.classList.add('c-today');
-    e.title = `${new Date(`${h.day}T12:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}: ${h.frac == null ? 'no set' : h.frac >= 1 ? 'all done' : `${Math.round(h.frac * 100)}% done`}`;
+    // e.g. "Wed, Nov 11: 3 solved · 2 of 4 from the day's set"
+    const date = new Date(`${h.day}T12:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+    const solved = h.solved == null ? null : h.solved ? `${h.solved} solved` : 'nothing solved';
+    const set = h.n ? `${Math.min(h.done, h.n)} of ${h.n} from the day’s set` : h.frac == null ? null : `${Math.round(h.frac * 100)}% of the day’s set`;
+    e.title = `${date}: ${[solved, set].filter(Boolean).join(' · ') || 'no set'}`;
     cal.appendChild(e);
   }
   $('#ic-longest').textContent = r.longest ? `longest ${r.longest} day${r.longest === 1 ? '' : 's'}` : '';

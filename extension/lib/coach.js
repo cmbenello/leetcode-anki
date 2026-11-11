@@ -41,7 +41,7 @@ const COACH_ROLE = {
 const COACH_HOW = (cf) => `You get their curriculum progress, their recent attempts, the predictor's ability per concept, your previous plan, and a shortlist of problems you may assign. Return a plan in the given JSON shape.
 
 How to coach:
-- Read the attempts for evidence: wrong submissions and failed runs before Accepted, what the student said tripped them up (off-by-one, edge case, misread, typo, wrong idea, too slow), long times, problems that felt hard, editorial peeks, problems given up on. A weakness needs at least two attempts showing it; its area is two to four words and its evidence one line (at most 15 words) naming those past problems. At most three weaknesses.
+- Read the attempts for evidence: wrong submissions and failed runs before Accepted, what the student said tripped them up (off-by-one, edge case, misread, typo, wrong idea, too slow), long times, problems that felt hard, editorial peeks (solved with peekedEditorial means they got Accepted after looking at the editorial or solutions, which is not giving up), problems given up on (solved: false). A weakness needs at least two attempts showing it; its area is two to four words and its evidence one line (at most 15 words) naming those past problems. At most three weaknesses.
 - focus: one or two keys (units or your drills) to work on now. Prefer finishing a unit they're close on, and don't let them skip a weak foundation that later units build on.
 - need: raise a unit's solve target (up to 10) where they pass but shakily, lower it (down to 3) where they're clearly strong. Leave units alone otherwise; the default is 5.
 - drills: at most three short extra branches for a specific, evidenced weakness, hanging off the unit it belongs to, with ${cf ? 'the Codeforces and/or LeetCode tags' : 'the LeetCode tags'} and a rating range that target it. Its label is 2-4 words (it's shown on a tree), its why one sentence. Keep a previous drill (same key) while it's still needed; drop it once it's done or no longer relevant.
@@ -114,7 +114,8 @@ export const shortLabel = (s) => { const t = clip(s, 200), head = t.split(':')[0
 /**
  * The summary sent to the coach (a plain object; the caller JSON-encodes it).
  * state: curriculumState(...)      attempts: recent attempts in curriculum terms, newest last
- *   [{ title, site, rating, difficulty, tags, correct, fails, failedRuns, seconds, felt, peeked, hints, t }]
+ *   [{ title, site, rating, difficulty, tags, correct, accepted, fails, failedRuns, seconds, felt, peeked, hints, t }]
+ *   (accepted: got Accepted, even after a peek; correct alone is the model's view, where a peek is a miss)
  * mastery: lib/model.js mastery(st)  plan: the previous validated plan or null
  * candidates: [{ id, title, site, rating, difficulty, tags, unit, p }]
  */
@@ -135,7 +136,7 @@ export function coachInput({ state, attempts = [], mastery = [], plan = null, ca
     } } : {}),
     recentAttempts: attempts.slice(-40).map(a => ({
       problem: clip(a.title, 80), site: a.site, rating: a.rating ?? null, ...(a.difficulty ? { difficulty: a.difficulty } : {}),
-      tags: (a.tags || []).slice(0, 5), solved: !!a.correct, wrongSubmissions: a.fails ?? null, failedRuns: a.failedRuns ?? 0,
+      tags: (a.tags || []).slice(0, 5), solved: !!(a.accepted ?? a.correct), wrongSubmissions: a.fails ?? null, failedRuns: a.failedRuns ?? 0,
       minutes: a.seconds ? Math.round(a.seconds / 60) : null, felt: a.felt ?? null, peekedEditorial: !!a.peeked,
       hints: a.hints || 0, ...(a.mistakes?.length ? { trippedUpBy: a.mistakes } : {}), daysAgo: ago(a.t, now),
     })),

@@ -1092,16 +1092,20 @@ async function learnerState({ keep = null } = {}) {
   const cfGrades = on ? await getCfGrades() : {};
   if (!keep) {
     // tags: a small hash of what tripped you up (tagMistake changes neither count)
-    let h = 0, sub = 0, tags = 0;
+    // last: the newest rating or submission (counts alone repeat when a card
+    // is deleted and a new problem solved)
+    let h = 0, sub = 0, tags = 0, last = 0;
     for (const c of Object.values(cards)) {
       h += (c.history?.length || 0); sub += (c.submissions?.length || 0);
+      for (const x of c.submissions || []) if (x?.t > last) last = x.t;
       for (const e of c.history || []) {
+        if (e?.t > last) last = e.t;
         if (!e?.mistakes && !e?.mistake) continue;
         for (const ch of `${c.slug}:${e.t}:${mistakesOf(e).join(',')};`) tags = (tags * 31 + ch.charCodeAt(0)) | 0;
       }
     }
     const g = Object.values(cfGrades);
-    const fp = `${Object.keys(cards).length}:${h}:${sub}:${tags}:${Object.keys(rawMeta).length}:${cfSubs.length}:${cfSubs.at(-1)?.id ?? ''}:${cat.at}:${cf.at}:${g.length}:${g.reduce((n, x) => n + (x.perceived || 0), 0)}`;
+    const fp = `${Object.keys(cards).length}:${h}:${sub}:${tags}:${last}:${Object.keys(rawMeta).length}:${cfSubs.length}:${cfSubs.at(-1)?.id ?? ''}:${cat.at}:${cf.at}:${g.length}:${g.reduce((n, x) => n + (x.perceived || 0), 0)}`;
     if (lsMemo?.fp === fp) return lsMemo.value;
     const value = buildLearnerState(cards, rawMeta, cat, cf, cfSubs, null, cfGrades);
     lsMemo = { fp, value };
@@ -1344,13 +1348,18 @@ async function reviewPick(ls, skip = new Set()) {
 // model's idea of a solve: after a peek at the editorial the model counts a
 // miss (attemptCorrect), but you still did today's problem, and an Accepted
 // you never rated (still waiting in pendingProblems) is done too.
+// Every dated Accepted, as [slug, t] (the calendar counts these per day too).
+function acceptedEvents(ls, pend) {
+  const out = [];
+  const ac = (x) => /accepted/i.test(x?.status || '');
+  for (const a of ls.attempts) if (a.correct && a.ts > 1) out.push([a.slug, a.ts]);
+  for (const c of Object.values(ls.cards)) for (const x of c.submissions || []) if (!x.undated && ac(x)) out.push([c.slug, x.t]);
+  for (const [slug, p] of Object.entries(pend)) for (const x of p.submissions || []) if (!x.undated && ac(x)) out.push([slug, x.t]);
+  return out;
+}
 function acceptedSince(ls, pend, from) {
   const done = new Map();
-  const mark = (slug, t) => { if (t >= from && !(done.get(slug) <= t)) done.set(slug, t); };
-  const ac = (x) => /accepted/i.test(x?.status || '');
-  for (const a of ls.attempts) if (a.correct) mark(a.slug, a.ts);
-  for (const c of Object.values(ls.cards)) for (const x of c.submissions || []) if (!x.undated && ac(x)) mark(c.slug, x.t);
-  for (const [slug, p] of Object.entries(pend)) for (const x of p.submissions || []) if (!x.undated && ac(x)) mark(slug, x.t);
+  for (const [slug, t] of acceptedEvents(ls, pend)) if (t >= from && !(done.get(slug) <= t)) done.set(slug, t);
   return done;
 }
 
@@ -1434,9 +1443,17 @@ async function getToday({ swap = null } = {}) {
     else if (k !== day) break;
     if (streak > 3650) break;
   }
-  // the streak calendar: how much of each day's set you did, last 16 weeks
+  // the streak calendar: how much of each day's set you did, last 16 weeks,
+  // and how many problems you got Accepted on each day (any, not just the set's)
   const days = lastNDayKeys(16 * 7);
-  const history = days.map(k => ({ day: k, frac: log[k]?.n ? Math.min(1, log[k].done / log[k].n) : null }));
+  const solvedOn = new Map();
+  for (const [slug, t] of acceptedEvents(ls, pend)) {
+    const k = dayKeyMs(t);
+    if (!solvedOn.has(k)) solvedOn.set(k, new Set());
+    solvedOn.get(k).add(slug);
+  }
+  const history = days.map(k => ({ day: k, frac: log[k]?.n ? Math.min(1, log[k].done / log[k].n) : null,
+                                   n: log[k]?.n ?? 0, done: log[k]?.done ?? 0, solved: solvedOn.get(k)?.size ?? 0 }));
   // longest run of consecutive days with the whole set done
   const full = (k) => !!(log[k]?.n && log[k].done >= log[k].n);
   const dayBefore = (k) => { const d = new Date(`${k}T12:00`); d.setDate(d.getDate() - 1); return dayKeyMs(d.getTime()); };
@@ -1595,7 +1612,9 @@ async function runCoach(force) {
   const recent = ls.attempts.filter(a => a.ts > 1).slice(-40).map(a => {
     const p = curriculumItem(a.slug, ls.cat, ls.cf);
     return { title: p?.title || a.slug, site: p?.site || 'leetcode', rating: p?.rating ?? null, difficulty: p?.difficulty,
-             tags: p ? (p.site === 'codeforces' ? p.cfTags : p.lcTags) : a.tags, correct: a.correct, fails: a.fails,
+             tags: p ? (p.site === 'codeforces' ? p.cfTags : p.lcTags) : a.tags, correct: a.correct,
+             // Accepted, even after a peek (the model calls that a miss; the coach shouldn't read it as giving up)
+             accepted: !!a.correct || /accepted/i.test(a.verdict || ''), fails: a.fails,
              failedRuns: a.failedRuns, seconds: a.seconds, felt: a.perceived ?? null, peeked: !!a.factors?.peeked,
              hints: a.factors?.hints || a.hints || 0, mistakes: mistakesOf(a).map(k => MISTAKE_BY_KEY[k].label), t: a.ts };
   });

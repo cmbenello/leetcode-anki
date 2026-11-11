@@ -327,6 +327,29 @@ test('ICPC: the curriculum starts from scratch, so old solves tick nothing off; 
   assert.equal(sw.items[0].slot, r.items[0].slot);
 });
 
+test('coach: an Accepted after a peek reaches it as solved, with the peek noted (not given up)', async () => {
+  freshStore();
+  const now = Date.now();
+  store.cards ||= {};
+  store.cards['spiral-matrix'] = { slug: 'spiral-matrix', title: 'Spiral Matrix', site: 'leetcode', reps: 1, lapses: 0, due: now + 864e5,
+    history: [{ t: now - 3600e3, q: 3, perceived: 3, submission: { status: 'Accepted', at: now - 3600e3 },
+                factors: { peeked: true, peekedBy: 'clicked Solutions', failsBeforeAc: 0, failedRuns: 5 } }],
+    submissions: [{ id: 's1', t: now - 3600e3, status: 'Accepted' }] };
+  let input = null;
+  try {
+    globalThis.__helper = async (m) => {
+      if (m.type === 'ping') return { ok: true, version: 'test' };
+      input = JSON.parse(m.prompt.split('\n\n').slice(1).join('\n\n'));
+      return { ok: true, model: 'opus', plan: { note: 'ok', weaknesses: [], focus: [], need: [], drills: [], picks: [] } };
+    };
+    assert.ok((await send({ kind: 'coachRefresh' })).ok);
+    const a = input.recentAttempts.find(x => /spiral/i.test(x.problem));
+    assert.deepEqual([a.solved, a.peekedEditorial, a.failedRuns], [true, true, 5]);
+  } finally {
+    delete globalThis.__helper;
+  }
+});
+
 test('coach: through the claude CLI helper, the plan sets the focus, adds a drill and picks today\'s problems', async () => {
   freshStore();
   let calls = 0, msg = null;
@@ -435,6 +458,11 @@ test('Today ticks any Accepted since the set was made: after a peek, and one you
   assert.equal(done[unrated.slug], true, 'never rated, still done');
   assert.equal(done[old.slug], false, 'solved before the set was made');
   assert.equal(r.done, 2);
+  // the calendar's hover: problems with an Accepted that day, any of them
+  const sameDay = new Date(store.dailySet.made - 3600e3).toDateString() === new Date(now).toDateString();
+  assert.equal(r.history.at(-1).solved, sameDay ? 3 : 2);
+  assert.deepEqual([r.history.at(-1).n, r.history.at(-1).done], [4, 2]);
+  assert.equal(r.history.at(-30).solved, 0);
   // the model's view is unchanged: the peeked solve is still a miss (only the earlier one counts)
   const acc = await send({ kind: 'getAccuracy' });
   assert.deepEqual(acc.week, { solves: 1, firstTry: 1, rate: 1 }, 'the peeked Accepted is not counted as a solve');

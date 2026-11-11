@@ -605,7 +605,10 @@
   newAttempt();
   const PEEK_PATH = /\/(editorial|solutions?)(\/|$)/i;
   function notePath() {
-    if (attempt && attempt.acAtMs == null && PEEK_PATH.test(location.pathname)) attempt.peeked = true;
+    if (attempt && attempt.acAtMs == null && PEEK_PATH.test(location.pathname)) {
+      attempt.peeked = true;
+      attempt.peekedBy ||= location.pathname.match(PEEK_PATH)[1].toLowerCase() + ' page';
+    }
   }
   document.addEventListener('click', (e) => {
     if (!attempt) return;
@@ -613,7 +616,10 @@
     const text = (el?.textContent || '').trim();
     if (!text || text.length > 24) return;
     if (/^hint\s*\d+$/i.test(text)) attempt.hints.add(text.toLowerCase());
-    else if (attempt.acAtMs == null && /^(editorial|solutions?|video solution)$/i.test(text)) attempt.peeked = true;
+    else if (attempt.acAtMs == null && /^(editorial|solutions?|video solution)$/i.test(text)) {
+      attempt.peeked = true;
+      attempt.peekedBy ||= `clicked ${text}`;     // what set it off, so a wrong peek can be traced
+    }
   }, true);
   function noteVerdict(status) {
     if (!attempt || attempt.acAtMs != null) return;      // only count up to the first AC
@@ -640,6 +646,7 @@
   function attemptFactors() {
     return {
       peeked: !!attempt?.peeked,
+      ...(attempt?.peekedBy ? { peekedBy: attempt.peekedBy } : {}),
       hints: attempt?.hints.size ?? 0,
       failsBeforeAc: attempt?.fails ?? 0,
       timeToAcMs: attempt?.acAtMs ?? null,
