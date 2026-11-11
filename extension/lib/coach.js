@@ -41,7 +41,7 @@ const COACH_ROLE = {
 const COACH_HOW = (cf) => `You get their curriculum progress, their recent attempts, the predictor's ability per concept, your previous plan, and a shortlist of problems you may assign. Return a plan in the given JSON shape.
 
 How to coach:
-- Read the attempts for evidence: wrong submissions and failed runs before Accepted, long times, problems that felt hard, editorial peeks, problems given up on. A weakness needs at least two attempts showing it; its area is two to four words and its evidence one line (at most 15 words) naming those past problems. At most three weaknesses.
+- Read the attempts for evidence: wrong submissions and failed runs before Accepted, what the student said tripped them up (off-by-one, edge case, misread, typo, wrong idea, too slow), long times, problems that felt hard, editorial peeks, problems given up on. A weakness needs at least two attempts showing it; its area is two to four words and its evidence one line (at most 15 words) naming those past problems. At most three weaknesses.
 - focus: one or two keys (units or your drills) to work on now. Prefer finishing a unit they're close on, and don't let them skip a weak foundation that later units build on.
 - need: raise a unit's solve target (up to 10) where they pass but shakily, lower it (down to 3) where they're clearly strong. Leave units alone otherwise; the default is 5.
 - drills: at most three short extra branches for a specific, evidenced weakness, hanging off the unit it belongs to, with ${cf ? 'the Codeforces and/or LeetCode tags' : 'the LeetCode tags'} and a rating range that target it. Its label is 2-4 words (it's shown on a tree), its why one sentence. Keep a previous drill (same key) while it's still needed; drop it once it's done or no longer relevant.
@@ -118,7 +118,7 @@ export const shortLabel = (s) => { const t = clip(s, 200), head = t.split(':')[0
  * mastery: lib/model.js mastery(st)  plan: the previous validated plan or null
  * candidates: [{ id, title, site, rating, difficulty, tags, unit, p }]
  */
-export function coachInput({ state, attempts = [], mastery = [], plan = null, candidates = [], today = [], n = 4, since = null, now = Date.now(), codeforces = false }) {
+export function coachInput({ state, attempts = [], mastery = [], plan = null, candidates = [], today = [], n = 4, since = null, now = Date.now(), codeforces = false, accuracy = null }) {
   const confident = mastery.filter(m => m.confident);
   return {
     student: { goal: codeforces ? 'ICPC, aiming high' : 'very strong at LeetCode for interviews: fast and right first time', startedCurriculumDaysAgo: ago(since, now), problemsPerDay: n },
@@ -127,11 +127,17 @@ export function coachInput({ state, attempts = [], mastery = [], plan = null, ca
       solved: u.n, need: u.need, inUpperHalf: u.top, status: u.done ? 'done' : u.open ? (state.current.includes(u.key) ? 'now' : 'open') : 'locked',
       lastSolvedDaysAgo: ago(u.last, now),
     })),
+    // first-try rate and what they said tripped them up (lib/mistakes.js)
+    ...(accuracy ? { accuracy: {
+      firstTryThisWeek: accuracy.week.rate == null ? null : Math.round(accuracy.week.rate * 100) / 100,
+      firstTryLastWeek: accuracy.prev.rate == null ? null : Math.round(accuracy.prev.rate * 100) / 100,
+      trippedUpBy30Days: Object.fromEntries(accuracy.mistakes.map(m => [m.label, m.n])),
+    } } : {}),
     recentAttempts: attempts.slice(-40).map(a => ({
       problem: clip(a.title, 80), site: a.site, rating: a.rating ?? null, ...(a.difficulty ? { difficulty: a.difficulty } : {}),
       tags: (a.tags || []).slice(0, 5), solved: !!a.correct, wrongSubmissions: a.fails ?? null, failedRuns: a.failedRuns ?? 0,
       minutes: a.seconds ? Math.round(a.seconds / 60) : null, felt: a.felt ?? null, peekedEditorial: !!a.peeked,
-      hints: a.hints || 0, daysAgo: ago(a.t, now),
+      hints: a.hints || 0, ...(a.mistake ? { trippedUpBy: a.mistake } : {}), daysAgo: ago(a.t, now),
     })),
     abilityByConcept: {
       weakest: confident.slice(0, 6).map(m => ({ concept: m.concept, rating: Math.round(m.theta), attempts: m.n })),

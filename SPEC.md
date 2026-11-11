@@ -48,7 +48,8 @@ The point is to (a) stop re-solving the same easy problems and (b) actually have
 - [ ] Adapter pattern: `extension/sites/<host>.js` exports `{ matches, getSlug, getCode, getLanguage, getTitle }`
 - [ ] NeetCode (mostly redirects to LC, but its own problem viewer too)
 - [ ] HackerRank
-- [x] Codeforces, via its public API rather than a page adapter (`lib/codeforces.js`)
+- [x] Codeforces, via its public API rather than a page adapter (`lib/codeforces.js`); opt-in since Nov 11, 2026 (Options → Codeforces)
+- [x] Codeforces page companion: time on the problem (click to restart), a PyPy/C++ template with the samples, verdict watching through the API, the 1–4 rating card
 
 ### Phase 4 — Categorization + better SR (later)
 - [x] Auto-fetch difficulty + topic tags via LeetCode GraphQL
@@ -62,9 +63,10 @@ The point is to (a) stop re-solving the same easy problems and (b) actually have
 - [x] Per-problem error stats: AC/WA/TLE/RE/CE counts in popup + per-problem README
 - [x] Tag-level aggregation: per-site README shows "Trouble tags" ranked by AC rate
 - [ ] Capture failed test case (input + expected + actual) on Wrong Answer via DOM scrape
-- [ ] LLM-categorize WA cases into root-cause buckets
-  (off-by-one, missed edge case, wrong complexity, hash-collision, etc.)
-- [ ] Surface "you commonly make X logic error" insights in popup + README
+- [x] Root-cause buckets for misses: tagged with one key after an Accepted that followed a miss (off-by-one, edge case, misread, typo, wrong idea, too slow; `lib/mistakes.js`) instead of an LLM guessing; the coach reads the tags
+- [x] Surface "you commonly make X" insights: a check of your two usual slips when your first Run passes the samples, the new tab's first-try column, the tracker README and each problem's review table
+- [x] First-try rate (Accepted with no wrong submission first), this week against last
+- [ ] Trend over months: is the careless-slip rate actually falling?
 
 ### Phase 6 — Polish (later)
 - [x] Streak tracking (new-tab page)
@@ -82,6 +84,16 @@ The point is to (a) stop re-solving the same easy problems and (b) actually have
 - [x] Calibration readout; `drill/attempts.jsonl` export in Drill's schema
 - [ ] Refit the cold-start difficulty prior from real attempts once there are enough
 - [ ] Drill-side importer for `drill/attempts.jsonl`
+
+### Phase 8 — Daily path + coach (Nov 2026)
+Built for an ICPC push, then turned LeetCode-only on Nov 11, 2026, when the goal became interviews: very strong at LeetCode, fast and right first time.
+- [x] Today: a daily set (2–8, default 4) of learn / stretch / review problems, fixed per day; a day streak with a 16-week calendar
+- [x] The path (`lib/curriculum.js`): units of technique that open as the ones they build on are done; 35 units on LeetCode alone (`LC_UNITS`), the full 53-unit ICPC curriculum with Codeforces on
+- [x] Path view on the new tab: the units as a growing graph in the practice ring's style, one dot per solve
+- [x] LeetCode difficulty spread over the rating scale (Easy 800–1200, Medium 1200–1900, Hard 1800–2600), so Hards reach the top units
+- [x] Coach through the user's own `claude` CLI (native messaging helper, no API key): focus, solve targets, drill branches, today's picks, a short note; coached for interviews unless Codeforces is on
+- [x] Sister problems: a clean solve reviews the older due problems it covers, so Due now shrinks
+- [ ] Mistake-aware picks: the coach and the daily set lean toward problems that test your usual slip
 
 ---
 

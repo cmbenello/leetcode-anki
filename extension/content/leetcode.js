@@ -108,6 +108,106 @@
     onGrade(q, Number(e.key));
   }, true);
 
+  // ---------- mistakes: what tripped you up, and a check before submitting ----------
+  // lib/mistakes.js has the list and the numbers; the background sends both
+  // (getAccuracy), so this file doesn't keep its own copy.
+  let acc = null;                       // { kinds, watch, usual, check }
+  function loadAccuracy() { send('getAccuracy').then((r) => { if (r?.ok) acc = r; }).catch(() => {}); }
+  loadAccuracy();
+
+  // After an Accepted that came after a miss, one key says what it was. It
+  // owns 1–6 and Esc while it's up, like the rating card, and goes away by
+  // itself after 20 seconds so it never eats what you type next.
+  let miss = null;                      // { el, slug, timer }
+  function closeMiss() {
+    if (!miss) return;
+    clearTimeout(miss.timer);
+    miss.el.remove();
+    miss = null;
+  }
+  function showMissCard(slug, f, rect) {
+    if (!acc?.kinds?.length) return;
+    closeMiss();
+    const el = document.createElement('div');
+    el.id = 'lcanki-miss';
+    el.setAttribute('role', 'group');
+    el.setAttribute('aria-label', 'What tripped you up? Press 1 to 6, Esc to skip');
+    const parts = [];
+    if (f.failsBeforeAc) parts.push(`${f.failsBeforeAc} wrong submission${f.failsBeforeAc === 1 ? '' : 's'}`);
+    if (f.failedRuns) parts.push(`${f.failedRuns} failed run${f.failedRuns === 1 ? '' : 's'}`);
+    const head = document.createElement('div');
+    head.className = 'lcanki-miss-head';
+    const h = document.createElement('span'); h.className = 'lcanki-miss-q'; h.textContent = 'What tripped you up?';
+    const sub = document.createElement('span'); sub.className = 'lcanki-miss-sub'; sub.textContent = parts.join(' · ');
+    const x = document.createElement('button'); x.type = 'button'; x.className = 'lcanki-miss-x'; x.title = 'Skip (Esc)'; x.setAttribute('aria-label', 'Skip'); x.textContent = '×';
+    x.addEventListener('click', closeMiss);
+    head.append(h, sub, x);
+    const keys = document.createElement('div');
+    keys.className = 'lcanki-miss-keys';
+    acc.kinds.forEach((k, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'lcanki-miss-k' + (k.careless ? '' : ' lcanki-miss-deep');
+      b.title = k.tip;
+      const kb = document.createElement('b'); kb.textContent = String(i + 1);
+      b.append(kb, document.createTextNode(k.label));
+      b.addEventListener('click', () => pickMiss(i));
+      keys.appendChild(b);
+    });
+    el.append(head, keys);
+    document.body.appendChild(el);
+    if (rect && rect.width) {           // where the rating card was
+      const w = el.offsetWidth, hgt = el.offsetHeight;
+      el.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, rect.right - w))}px`;
+      el.style.top = `${Math.max(8, Math.min(window.innerHeight - hgt - 8, rect.bottom - hgt))}px`;
+      el.style.right = 'auto'; el.style.bottom = 'auto';
+    }
+    miss = { el, slug, timer: setTimeout(closeMiss, 20e3) };
+  }
+  function pickMiss(i) {
+    if (!miss) return;
+    const k = acc?.kinds?.[i];
+    if (!k) return;
+    const slug = miss.slug;
+    miss.el.querySelectorAll('.lcanki-miss-k')[i]?.classList.add('on');
+    send('tagMistake', { slug, mistake: k.key }).then(() => loadAccuracy());
+    setTimeout(closeMiss, 260);
+  }
+  window.addEventListener('keydown', (e) => {
+    if (!miss || retire()) return;
+    if (e.key === 'Escape' || e.key === 'Esc') { eat(e); closeMiss(); return; }
+    if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+    const n = Number(e.key);
+    if (Number.isInteger(n) && n >= 1 && n <= (acc?.kinds?.length || 0)) { eat(e); if (!e.repeat) pickMiss(n - 1); }
+  }, true);
+  window.addEventListener('popstate', closeMiss);
+
+  // When your first Run of an attempt passes the samples (the moment a rushed
+  // Submit happens), a short check: your two usual slips, or the classic two
+  // until you've tagged a few. Once per attempt, gone after 9 seconds.
+  function showCheck() {
+    if (!acc?.watch?.length || acc.check === false || attempt?.checked) return;
+    if (attempt) attempt.checked = true;
+    document.getElementById('lcanki-check')?.remove();
+    const el = document.createElement('div');
+    el.id = 'lcanki-check';
+    el.setAttribute('role', 'status');
+    const h = document.createElement('div'); h.className = 'lcanki-check-h';
+    h.textContent = acc.usual ? 'Samples pass. Before you submit, your usual slips:' : 'Samples pass. Before you submit, check:';
+    el.appendChild(h);
+    for (const w of acc.watch) {
+      const row = document.createElement('div'); row.className = 'lcanki-check-row';
+      const b = document.createElement('b'); b.textContent = w.label;
+      row.append(b, document.createTextNode(` ${w.tip}`));
+      el.appendChild(row);
+    }
+    const x = document.createElement('button'); x.type = 'button'; x.className = 'lcanki-check-x'; x.setAttribute('aria-label', 'Close'); x.textContent = '×';
+    x.addEventListener('click', () => el.remove());
+    el.appendChild(x);
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 9e3);
+  }
+
   // ---------- site adapters ----------
   // Single path regex matches both `/problems/<slug>` (LeetCode + NeetCode)
   // and `/problem/<slug>` just in case. Hostname is intentionally not
@@ -527,7 +627,7 @@
     const r = attempt.runs;
     r.n += 1;
     if (r.firstMs == null) r.firstMs = totalActiveMs();
-    if (outcome === 'pass') { if (r.firstPassMs == null) r.firstPassMs = totalActiveMs(); }
+    if (outcome === 'pass') { if (r.firstPassMs == null) { r.firstPassMs = totalActiveMs(); showCheck(); } }
     else if (outcome === 'wrong') r.wrong += 1;
     else if (outcome === 'compile') r.compile += 1;
     else r.errors += 1;
@@ -882,6 +982,8 @@
   async function onGrade(quality, perceived = null) {
     const slug = currentSlug();
     if (!slug) return;
+    const factors = attemptFactors();
+    const barRect = root?.querySelector('.lcanki-bar')?.getBoundingClientRect() || null;
 
     // Snapshot timing before we tear anything down.
     stopTimer();
@@ -912,10 +1014,12 @@
       language: codeData?.language ?? null,
       url: location.href,
       submission: lastSubmission ? { status: lastSubmission.status, at: lastSubmission.at } : null,
-      factors: attemptFactors(),
+      factors,
       perceived,                     // 1 easy … 4 hard: how it felt, for the predictor
     });
     newAttempt();
+    // missed on the way (a wrong submission, or a Run that failed): what was it?
+    if (resp?.ok && ((factors.failsBeforeAc || 0) > 0 || (factors.failedRuns || 0) > 0)) showMissCard(slug, factors, barRect);
 
     if (!resp?.ok) {
       console.warn('[lcanki] grade failed:', resp?.error);

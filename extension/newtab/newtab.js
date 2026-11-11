@@ -416,6 +416,35 @@ const icMap = mountGraph($('#icpc-map'), {
   onOpen: (rec) => { location.href = rec.href || (rec.site === 'leetcode' ? problemHref(rec.url, null) : rec.url); },
 });
 let mapData = null;
+// First try: this week's rate, the change from last week, and what tripped
+// you up over the last 30 days (careless slips bright, the rest dim).
+function renderAccuracy(a) {
+  const head = $('#ic-acc'), sub = $('#ic-acc-sub'), list = $('#ic-slips'), note = $('#ic-slips-note');
+  if (!head) return;
+  list.textContent = '';
+  if (!a) { head.textContent = '–'; sub.textContent = ''; note.textContent = ''; return; }
+  const pct = (x) => Math.round(x * 100);
+  head.textContent = a.week.rate == null ? '–' : `${pct(a.week.rate)}%`;
+  const delta = a.week.rate != null && a.prev.rate != null ? pct(a.week.rate) - pct(a.prev.rate) : null;
+  sub.textContent = a.week.solves
+    ? `${a.week.firstTry} of ${a.week.solves} this week${delta ? ` · ${delta > 0 ? '↑' : '↓'}${Math.abs(delta)}` : ''}`
+    : 'no solves this week';
+  const top = a.mistakes.slice(0, 5), max = Math.max(1, ...top.map(m => m.n));
+  for (const m of top) {
+    const li = document.createElement('li');
+    li.className = m.careless ? '' : 'deep';
+    const name = document.createElement('span'); name.textContent = m.label;
+    const bar = document.createElement('span'); bar.className = 'bar'; bar.style.width = `${Math.round((m.n / max) * 100)}%`;
+    const n = document.createElement('span'); n.className = 'n'; n.textContent = m.n;
+    li.append(name, bar, n);
+    list.appendChild(li);
+  }
+  const untagged = a.month.misses - a.month.tagged;
+  note.textContent = !a.month.misses ? 'No misses in the last 30 days.'
+    : !a.month.tagged ? `${a.month.misses} solve${a.month.misses === 1 ? '' : 's'} with a miss this month. After an Accepted, press 1–6 to say what tripped you up.`
+    : untagged > 0 ? `last 30 days · ${untagged} miss${untagged === 1 ? '' : 'es'} not tagged` : 'last 30 days';
+}
+
 function renderIcpc(r) {
   const core = r.units.filter(u => !u.drill);
   const byKey = Object.fromEntries(r.units.map(u => [u.key, u]));
@@ -424,6 +453,7 @@ function renderIcpc(r) {
               done: core.filter(u => u.done).length, total: core.length, week: r.weekSolved ?? 0 };
   if (icpcMode) icMap.update(mapData);
   $('#ic-streak').textContent = r.streak || 0;
+  renderAccuracy(r.accuracy);
   // today: the day's problems, ticked as you solve them
   const today = $('#ic-today');
   today.textContent = '';

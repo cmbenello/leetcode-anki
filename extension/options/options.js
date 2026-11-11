@@ -211,6 +211,11 @@ refreshImport();
 // ---------- NeetCode ----------
 (async () => {
   const st = await getSettings();
+  $('#mistake-check').checked = st.mistakeCheck !== false;
+  $('#mistake-check').addEventListener('change', async () => {
+    await setSettings({ mistakeCheck: $('#mistake-check').checked });
+    setStatus($('#status'), 'saved.', 'ok');
+  });
   $('#open-on').value = st.openOn || 'leetcode';
   $('#open-on').addEventListener('change', async () => {
     await setSettings({ openOn: $('#open-on').value });

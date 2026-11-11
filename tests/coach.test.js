@@ -125,6 +125,16 @@ test('LeetCode only (the default): an interview coach, and a plan can\'t use a u
   assert.equal(coachInput({ state: { units: [], current: [] } }).student.goal.includes('LeetCode'), true);
 });
 
+test('the coach hears what tripped them up and their first-try rate', () => {
+  const input = coachInput({ state: { units: [], current: [] },
+    attempts: [{ title: 'Two Sum', site: 'leetcode', correct: 1, fails: 1, mistake: 'edge case', t: NOW - 3600e3 }],
+    accuracy: { week: { rate: 0.7123 }, prev: { rate: null }, mistakes: [{ label: 'edge case', n: 3 }, { label: 'typo', n: 1 }] }, now: NOW });
+  assert.equal(input.recentAttempts[0].trippedUpBy, 'edge case');
+  assert.deepEqual(input.accuracy, { firstTryThisWeek: 0.71, firstTryLastWeek: null, trippedUpBy30Days: { 'edge case': 3, typo: 1 } });
+  assert.match(COACH_SYSTEM, /what the student said tripped them up/);
+  assert.equal(coachInput({ state: { units: [], current: [] } }).accuracy, undefined, 'nothing sent when there is nothing');
+});
+
 let failed = 0;
 for (const { name, fn } of tests) {
   try { await fn(); console.log(`  ok   ${name}`); }

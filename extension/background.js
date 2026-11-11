@@ -21,6 +21,7 @@ import { primaryTopic, topicTags, TOPICS } from './lib/topics.js';
 import { subtopicOf, subtopicTags, subtopicLabel } from './lib/subtopics.js';
 import { topicStrength, cleanScore } from './lib/strength.js';
 import { curriculumState, pickDaily, lcRating, inUnit, UNIT_BY_KEY, ICPC_TOPICS, LEARN_P, unitsFor } from './lib/curriculum.js';
+import { accuracy, MISTAKES, MISTAKE_BY_KEY } from './lib/mistakes.js';
 import { coachInput, validatePlan, coachMessage, helperError, coachModelOf, COACH_HOST, COACH_MIN_GAP_MS } from './lib/coach.js';
 import { solvesFrom, settleCoverage, dueFamilies, RANK, COVER_MIN } from './lib/sisters.js';
 import { parseSnapshot, compactSubs, mergeSubs, cfAttempts, cfSolved, fetchCfCatalog, fetchCfStatus, drillCfId, isCf, cfUrl, cfSlug } from './lib/codeforces.js';
@@ -123,6 +124,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         case 'getToday': {
           sendResponse(await getToday({ swap: msg.swap || null }));
+          break;
+        }
+        case 'tagMistake': {
+          sendResponse(await tagMistake(msg));
+          break;
+        }
+        case 'getAccuracy': {
+          sendResponse({ ok: true, ...accuracy((await learnerState()).attempts), kinds: MISTAKES, check: (await getSettings()).mistakeCheck !== false });
           break;
         }
         case 'cfSubmitted': {
@@ -357,6 +366,18 @@ function normalizeProblemUrl(url) {
   } catch {
     return url;
   }
+}
+
+// What tripped you up, from the step after the rating card (content/leetcode.js):
+// goes on the rating you just gave, if it was in the last half hour.
+async function tagMistake({ slug, mistake }) {
+  if (!MISTAKE_BY_KEY[mistake]) return { ok: false, error: 'unknown mistake' };
+  const card = slug ? await getCard(slug) : null;
+  const h = card?.history?.at(-1);
+  if (!h || Date.now() - h.t > 30 * 60e3) return { ok: false, error: 'no recent rating to tag' };
+  h.mistake = mistake;
+  await upsertCard(card);
+  return { ok: true };
 }
 
 async function handleGrade({ slug, title, quality, durationMs, readingMs, codingMs, code, language, url, submission, factors, perceived }) {
@@ -936,7 +957,9 @@ function cardsToAttempts(cards, metaAll) {
                  perceived: h.perceived ?? null, score: correct ? perceivedScore(h.perceived) : 0,
                  // how cleanly: wrong submissions before Accepted, hints opened (topic strength uses these)
                  fails: h.factors?.failsBeforeAc ?? null, hints: h.factors?.hints ?? 0,
-                 failedRuns: h.factors?.failedRuns ?? 0 });
+                 failedRuns: h.factors?.failedRuns ?? 0,
+                 // what tripped you up, when you said (lib/mistakes.js)
+                 mistake: h.mistake ?? null });
     }
     // NeetCode completions have no time: they can't join a submission session,
     // but they ARE evidence you solved it. Count one solve, placed at the very
@@ -1393,6 +1416,7 @@ async function getToday({ swap = null } = {}) {
                                    n: u.n, top: u.top, need: u.need, done: u.done, open: u.open, last: u.last,
                                    drill: !!u.drill, why: u.why || null, solved: u.solved })),
     topics: ICPC_TOPICS,
+    accuracy: accuracy(ls.attempts, { now }),
     coach: { ...(await coachSummary(coach)), links: coachLinks(ls, items) },
   };
 }
@@ -1533,11 +1557,12 @@ async function runCoach(force) {
     return { title: p?.title || a.slug, site: p?.site || 'leetcode', rating: p?.rating ?? null, difficulty: p?.difficulty,
              tags: p ? (p.site === 'codeforces' ? p.cfTags : p.lcTags) : a.tags, correct: a.correct, fails: a.fails,
              failedRuns: a.failedRuns, seconds: a.seconds, felt: a.perceived ?? null, peeked: !!a.factors?.peeked,
-             hints: a.factors?.hints || a.hints || 0, t: a.ts };
+             hints: a.factors?.hints || a.hints || 0, mistake: MISTAKE_BY_KEY[a.mistake]?.label ?? null, t: a.ts };
   });
   const today = (await chrome.storage.local.get(DAILY_KEY))[DAILY_KEY];
   const input = coachInput({ state, attempts: recent, mastery: mastery(ls.st), plan, candidates,
-                             today: today?.day === todayKey() ? today.items : [], n, since: ls.since, now, codeforces: ls.cfOn });
+                             today: today?.day === todayKey() ? today.items : [], n, since: ls.since, now, codeforces: ls.cfOn,
+                             accuracy: accuracy(ls.attempts, { now }) });
   coachCalling = true;
   try {
     const r = await askHelper(coachMessage(input, coachModelOf(settings.coachModel), { codeforces: ls.cfOn }));
@@ -2468,8 +2493,8 @@ function renderProblemReadme(card, meta) {
   if (!history.length) {
     lines.push('_No reviews yet._');
   } else {
-    lines.push('| When | Grade | Result | Total | Read | Code | Runs | Wrong submits | Lang |');
-    lines.push('| --- | --- | --- | --- | --- | --- | --- | --- | --- |');
+    lines.push('| When | Grade | Result | Total | Read | Code | Runs | Wrong submits | Tripped up by | Lang |');
+    lines.push('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |');
     for (const h of history.slice().reverse()) {
       const when = new Date(h.t).toISOString().replace('T', ' ').slice(0, 16);
       const grade = buttonLabelFor(h.q);
@@ -2478,7 +2503,8 @@ function renderProblemReadme(card, meta) {
       // Runs: how many, and how many came back wrong (older entries didn't track them)
       const runs = f?.runs == null ? '—' : f.failedRuns ? `${f.runs} (${f.failedRuns} wrong)` : String(f.runs);
       const fails = f?.failsBeforeAc == null ? '—' : String(f.failsBeforeAc);
-      lines.push(`| ${when} | ${grade} | ${result} | ${fmtSec(h.durationMs)} | ${fmtSec(h.readingMs)} | ${fmtSec(h.codingMs)} | ${runs} | ${fails} | ${h.lang || '—'} |`);
+      const slip = MISTAKE_BY_KEY[h.mistake]?.label || '—';
+      lines.push(`| ${when} | ${grade} | ${result} | ${fmtSec(h.durationMs)} | ${fmtSec(h.readingMs)} | ${fmtSec(h.codingMs)} | ${runs} | ${fails} | ${slip} | ${h.lang || '—'} |`);
     }
   }
   lines.push('');
@@ -2642,6 +2668,9 @@ async function renderReadme() {
   const quantDue = quantCards.filter(c => (c.due ?? 0) <= now).length;
   const quantReviews = quantCards.reduce((s, c) => s + (c.reviews || 0), 0);
   const cfSolvedN = Object.keys(cfSolved(await cfSubsIfOn())).length;
+  let acc = null;
+  try { acc = accuracy((await learnerState()).attempts, { now }); } catch (e) { /* the rest still renders */ }
+  const pct = (r) => (r == null ? '—' : `${Math.round(r * 100)}%`);
 
   const all = Object.values(cards);
   const bySite = { leetcode: [], neetcode: [] };
@@ -2661,6 +2690,10 @@ async function renderReadme() {
     `- **Lapses:** ${stats.lapses ?? 0}`,
     `- **Reviewed today:** ${stats.byDay?.[today] ?? 0}`,
     `- **Due now:** ${dueNow.length}`,
+    ...(acc && (acc.week.solves || acc.prev.solves) ? [
+      `- **First try this week:** ${pct(acc.week.rate)} (${acc.week.firstTry} of ${acc.week.solves} solves with no wrong submission) · last week ${pct(acc.prev.rate)}`,
+    ] : []),
+    ...(acc?.mistakes.length ? [`- **Tripped up by (30 days):** ${acc.mistakes.map(m => `${m.label} ${m.n}`).join(' · ')}`] : []),
     '',
     '## Sites',
     '',

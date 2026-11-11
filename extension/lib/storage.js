@@ -36,6 +36,8 @@ const DEFAULT_SETTINGS = {
   theme: 'glass',
   // Where clicking a problem on the dashboard takes you: 'leetcode' | 'neetcode'
   openOn: 'leetcode',
+  // the check when your first Run passes the samples: your usual slips (lib/mistakes.js)
+  mistakeCheck: true,
   // Codeforces, opt-in: off, everything (Today, the path, the coach) is LeetCode only;
   // on, your submissions for this handle feed the model and the ICPC curriculum too
   cfEnabled: false,
