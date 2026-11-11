@@ -467,16 +467,27 @@ button.ghost.danger:hover { color: var(--danger); border-color: var(--danger); }
 .ic-cal i { border-radius: 3px; }
 .ic-cal .c-pad { visibility: hidden; }
 .ic-cal .c-none { background: rgba(255,255,255,0.04); }
-.ic-cal .c-zero { background: rgba(255,255,255,0.08); }
-.ic-cal .c-part { background: color-mix(in srgb, var(--accent) 45%, transparent); }
-.ic-cal .c-full { background: var(--accent); }
+.ic-cal .c-1 { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+.ic-cal .c-2 { background: color-mix(in srgb, var(--accent) 65%, transparent); }
+.ic-cal .c-3 { background: var(--accent); }
+.ic-cal i[data-i] { cursor: default; }
+/* the calendar's hover card (fixed: placed from the cell's screen position) */
+.ic-cal-tip { position: fixed; z-index: 5; min-width: 150px; max-width: 280px; padding: 8px 10px; border-radius: 8px;
+  background: var(--bg, #17181b); border: 1px solid var(--edge-hi); font-size: 12px; color: var(--ink-dim); line-height: 1.5;
+  box-shadow: 0 6px 24px rgba(0,0,0,0.35); pointer-events: none; }
+.ic-cal-tip[hidden] { display: none; }
+.ic-cal-tip b { color: var(--heading); font-weight: 500; }
+.ic-cal-tip ul { list-style: none; margin: 4px 0 0; padding: 0; }
+.ic-cal-tip li { color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ic-cal-tip .ic-cal-tip-dim { color: var(--ink-faint); }
 .ic-cal .c-today { outline: 1px solid var(--ink-dim); outline-offset: 1px; }
 .ic-cal-key { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; font-size: 11px; color: var(--ink-faint); }
 .ic-cal-key i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; margin-left: 6px; }
 .ic-cal-key i:first-child { margin-left: 0; }
 .ic-cal-key .c-none { background: rgba(255,255,255,0.04); }
-.ic-cal-key .c-part { background: color-mix(in srgb, var(--accent) 45%, transparent); }
-.ic-cal-key .c-full { background: var(--accent); }
+.ic-cal-key .c-1 { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+.ic-cal-key .c-2 { background: color-mix(in srgb, var(--accent) 65%, transparent); }
+.ic-cal-key .c-3 { background: var(--accent); }
 .coach-line { margin: 22px 0 0; font-size: 13px; line-height: 1.55; color: var(--ink); }
 .coach-tag { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-faint); margin-right: 6px; }
 .coach-line .coach-ask { all: unset; cursor: pointer; margin-left: 8px; font-size: 11.5px; color: var(--ink-faint); }

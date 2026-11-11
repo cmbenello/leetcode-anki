@@ -407,22 +407,37 @@ test('coach: through the claude CLI helper, the plan sets the focus, adds a dril
   }
 });
 
-test('streak: days in a row with the whole set done, the longest run, and a 16-week calendar', async () => {
+test('streak: days in a row you solved something (today joins with its first solve), the longest run, a 16-week calendar', async () => {
   freshStore();
-  const key = (back) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - back); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-  // done 3 days running up to yesterday; earlier, a 5-day run broken by a half day
-  store.dailyLog = {};
-  for (const b of [1, 2, 3]) store.dailyLog[key(b)] = { n: 4, done: 4 };
-  store.dailyLog[key(4)] = { n: 4, done: 2 };
-  for (const b of [10, 11, 12, 13, 14]) store.dailyLog[key(b)] = { n: 4, done: 4 };
-  const r = await send({ kind: 'getToday' });
-  assert.equal(r.streak, 3, 'yesterday and the two days before; today isn\'t finished yet, which doesn\'t break it');
+  const at = (back, h = 12) => { const d = new Date(); d.setHours(h, 0, 0, 0); d.setDate(d.getDate() - back); return d.getTime(); };
+  const key = (back) => { const d = new Date(at(back)); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const solve = (slug, ...ts) => { store.cards[slug] = { slug, title: slug.replace(/-/g, ' '), site: 'leetcode', reps: 1, lapses: 0, due: at(-5),
+    history: [], submissions: ts.map((t, i) => ({ id: `${slug}${i}`, t, status: 'Accepted' })) }; };
+  store.cards = {};
+  // solved 3 days running up to yesterday (two on one of them); earlier, a 5-day run; a day with only a wrong answer
+  solve('a-one', at(1), at(2)); solve('a-two', at(2, 9)); solve('a-three', at(3));
+  for (const b of [10, 11, 12, 13, 14]) solve(`run-${b}`, at(b));
+  store.cards['missed'] = { slug: 'missed', title: 'Missed', site: 'leetcode', reps: 0, lapses: 0, due: at(-5), history: [],
+    submissions: [{ id: 'm1', t: at(4), status: 'Wrong Answer' }] };
+  // an old set kept only as counts, and one with its problems: finished after the last tab saw it
+  store.dailyLog = { [key(20)]: { n: 4, done: 2 }, [key(2)]: { n: 2, done: 0, made: at(2, 8), slugs: ['a-two', 'a-one'] } };
+  let r = await send({ kind: 'getToday' });
+  assert.equal(r.streak, 3, 'yesterday and the two days before; nothing yet today doesn\'t break it');
   assert.equal(r.longest, 5);
   assert.equal(r.history.length, 16 * 7);
   assert.equal(r.history.at(-1).day, key(0));
-  assert.equal(r.history.find(h => h.day === key(4)).frac, 0.5);
-  assert.equal(r.history.find(h => h.day === key(30)).frac, null, 'no set that day');
-  assert.equal(typeof r.weekSolved, 'number');
+  const day = (b) => r.history.find(h => h.day === key(b));
+  assert.deepEqual([day(2).solved, day(2).titles], [2, ['a two', 'a one']], 'names in the order solved');
+  assert.deepEqual([day(2).n, day(2).done, day(2).frac], [2, 2, 1], 'the set re-read from what you solved that day');
+  assert.deepEqual([day(20).n, day(20).done, day(20).frac], [4, 2, 0.5], 'an old log keeps its counts');
+  assert.equal(day(4).solved, 0, 'a wrong answer is not a solve');
+  assert.equal(day(30).frac, null, 'no set that day');
+  assert.equal(r.weekSolved, 3);
+  // the first solve today: the streak goes up at once
+  solve('today-one', Date.now());
+  r = await send({ kind: 'getToday' });
+  assert.equal(r.streak, 4);
+  assert.equal(r.history.at(-1).solved, 1);
 });
 
 test('− / + on Today keep the set and what you\'ve done: fewer drops unfinished ones from the end, more adds', async () => {

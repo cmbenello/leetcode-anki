@@ -459,7 +459,10 @@ function renderIcpc(r) {
   // today: the day's problems, ticked as you solve them
   const today = $('#ic-today');
   today.textContent = '';
-  $('#ic-today-sub').textContent = r.items.length ? `${r.done} of ${r.items.length}` : '';
+  // the day's set, and everything you've solved today (the set is only part of it)
+  const solvedToday = r.history?.at(-1)?.day === r.day ? r.history.at(-1).solved ?? 0 : 0;
+  $('#ic-today-sub').textContent = [r.items.length ? `${r.done} of ${r.items.length}` : '',
+    solvedToday ? `${solvedToday} solved today` : ''].filter(Boolean).join(' · ');
   // no difficulty: you go in blind, like an interview
   for (const it of todoFirst(r.items)) {
     const li = document.createElement('li');
@@ -478,19 +481,55 @@ function renderIcpc(r) {
   const first = new Date(`${r.history[0]?.day}T12:00`);
   const pad = (first.getDay() + 6) % 7;                 // Monday-first
   for (let i = 0; i < pad; i++) { const e = document.createElement('i'); e.className = 'c-pad'; cal.appendChild(e); }
-  for (const h of r.history) {
+  // shaded by problems solved that day; hover one for the count and names
+  r.history.forEach((h, i) => {
     const e = document.createElement('i');
-    e.className = h.frac == null ? 'c-none' : h.frac >= 1 ? 'c-full' : h.frac > 0 ? 'c-part' : 'c-zero';
+    const n = h.solved ?? 0;
+    e.className = !n ? 'c-none' : n <= 2 ? 'c-1' : n <= 4 ? 'c-2' : 'c-3';
     if (h.day === r.day) e.classList.add('c-today');
-    // e.g. "Wed, Nov 11: 3 solved · 2 of 4 from the day's set"
-    const date = new Date(`${h.day}T12:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-    const solved = h.solved == null ? null : h.solved ? `${h.solved} solved` : 'nothing solved';
-    const set = h.n ? `${Math.min(h.done, h.n)} of ${h.n} from the day’s set` : h.frac == null ? null : `${Math.round(h.frac * 100)}% of the day’s set`;
-    e.title = `${date}: ${[solved, set].filter(Boolean).join(' · ') || 'no set'}`;
+    e.dataset.i = i;
     cal.appendChild(e);
-  }
+  });
+  calHistory = r.history;
   $('#ic-longest').textContent = r.longest ? `longest ${r.longest} day${r.longest === 1 ? '' : 's'}` : '';
 }
+
+// The calendar's hover card: shows at once (a title tooltip takes a second
+// and was easy to miss). "Wed, Nov 11 · 6 solved", the day's set, the names.
+let calHistory = [];
+function showCalTip(cell) {
+  const tip = $('#ic-cal-tip'), h = calHistory[Number(cell.dataset.i)];
+  if (!tip || !h) return;
+  tip.textContent = '';
+  const head = document.createElement('div');
+  const date = document.createElement('b');
+  date.textContent = new Date(`${h.day}T12:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  head.append(date, ` · ${h.solved ? `${h.solved} solved` : 'nothing solved'}`);
+  tip.appendChild(head);
+  if (h.n) {
+    const set = document.createElement('div');
+    set.className = 'ic-cal-tip-dim';
+    set.textContent = `${Math.min(h.done, h.n)} of ${h.n} from the day’s set`;
+    tip.appendChild(set);
+  }
+  if (h.titles?.length) {
+    const ul = document.createElement('ul');
+    for (const t of h.titles) { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); }
+    if (h.solved > h.titles.length) { const li = document.createElement('li'); li.className = 'ic-cal-tip-dim'; li.textContent = `+${h.solved - h.titles.length} more`; ul.appendChild(li); }
+    tip.appendChild(ul);
+  }
+  tip.hidden = false;
+  // above the cell, kept inside the window
+  const c = cell.getBoundingClientRect(), w = tip.offsetWidth, ht = tip.offsetHeight;
+  const left = Math.max(8, Math.min(innerWidth - w - 8, c.left + c.width / 2 - w / 2));
+  const top = c.top - ht - 8 >= 8 ? c.top - ht - 8 : c.bottom + 8;
+  tip.style.left = `${left}px`;
+  tip.style.top = `${top}px`;
+}
+// on <body>: a theme's backdrop-filter on the panels would make "fixed" relative to them
+document.body.appendChild($('#ic-cal-tip'));
+$('#ic-cal').addEventListener('mouseover', (e) => { const c = e.target.closest('i[data-i]'); if (c) showCalTip(c); });
+$('#ic-cal').addEventListener('mouseleave', () => { $('#ic-cal-tip').hidden = true; });
 
 $('#ic-path-toggle').addEventListener('click', () => {
   pathOpen = !pathOpen;

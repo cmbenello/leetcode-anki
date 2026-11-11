@@ -1430,42 +1430,59 @@ async function getToday({ swap = null } = {}) {
   const labelOf = (k) => state.units.find(u => u.key === k)?.label ?? UNIT_BY_KEY[k]?.label ?? null;
   const items = saved.items.map(x => ({ ...x, done: solvedAt.has(x.slug), unitLabel: x.unit ? labelOf(x.unit) : null }));
   const done = items.filter(x => x.done).length;
+  // What you solved each day: every Accepted on any problem (peeked or not,
+  // rated or not), as day → Map(slug → its latest Accepted that day).
+  const solvedOn = new Map();
+  for (const [slug, t] of acceptedEvents(ls, pend).sort((a, b) => a[1] - b[1])) {
+    const k = dayKeyMs(t);
+    if (!solvedOn.has(k)) solvedOn.set(k, new Map());
+    solvedOn.get(k).set(slug, t);          // a Map keeps first-solved order; the time becomes the latest
+  }
+  // Each day's set, kept with its problems: a set finished after you last
+  // opened a tab that day still reads finished (the log used to freeze at
+  // whatever the last new tab saw).
   const log = (await chrome.storage.local.get(DAILY_LOG_KEY))[DAILY_LOG_KEY] || {};
-  if (!log[day] || log[day].done !== done || log[day].n !== items.length) {
-    log[day] = { n: items.length, done };
+  const slugs = items.map(x => x.slug);
+  if (!log[day] || log[day].done !== done || log[day].n !== items.length || log[day].made !== saved.made
+      || String(log[day].slugs) !== String(slugs)) {
+    log[day] = { n: items.length, done, made: saved.made, slugs };
     await chrome.storage.local.set({ [DAILY_LOG_KEY]: log });
   }
-  // days in a row with the whole set done (today counts once it's finished)
+  const setDone = (k) => {
+    const e = log[k];
+    if (!e?.n) return null;
+    if (!e.slugs) return e.done;           // logged before sets kept their problems
+    const that = solvedOn.get(k);
+    return e.slugs.filter(sl => (that?.get(sl) ?? -1) >= e.made - 60e3).length;
+  };
+  // Streak: days in a row you solved at least one problem. Today joins it
+  // with your first solve; until then it runs to yesterday.
+  const solvedDay = (k) => (solvedOn.get(k)?.size || 0) > 0;
   let streak = 0;
   for (let d = new Date(); ; d.setDate(d.getDate() - 1)) {
-    const k = dayKeyMs(d.getTime()), e = log[k];
-    if (e && e.n && e.done >= e.n) streak++;
+    const k = dayKeyMs(d.getTime());
+    if (solvedDay(k)) streak++;
     else if (k !== day) break;
     if (streak > 3650) break;
   }
-  // the streak calendar: how much of each day's set you did, last 16 weeks,
-  // and how many problems you got Accepted on each day (any, not just the set's)
-  const days = lastNDayKeys(16 * 7);
-  const solvedOn = new Map();
-  for (const [slug, t] of acceptedEvents(ls, pend)) {
-    const k = dayKeyMs(t);
-    if (!solvedOn.has(k)) solvedOn.set(k, new Set());
-    solvedOn.get(k).add(slug);
-  }
-  const history = days.map(k => ({ day: k, frac: log[k]?.n ? Math.min(1, log[k].done / log[k].n) : null,
-                                   n: log[k]?.n ?? 0, done: log[k]?.done ?? 0, solved: solvedOn.get(k)?.size ?? 0 }));
-  // longest run of consecutive days with the whole set done
-  const full = (k) => !!(log[k]?.n && log[k].done >= log[k].n);
   const dayBefore = (k) => { const d = new Date(`${k}T12:00`); d.setDate(d.getDate() - 1); return dayKeyMs(d.getTime()); };
   let longest = 0;
   const runTo = {};
-  for (const k of Object.keys(log).sort()) {
-    runTo[k] = full(k) ? (runTo[dayBefore(k)] || 0) + 1 : 0;
+  for (const k of [...solvedOn.keys()].sort()) {
+    runTo[k] = (runTo[dayBefore(k)] || 0) + 1;
     longest = Math.max(longest, runTo[k]);
   }
+  // the calendar, last 16 weeks: problems solved each day (names for the
+  // hover, at most 12), and how much of that day's set you did
+  const titleOf = (sl) => ls.cards[sl]?.title || ls.cat.bySlug[sl]?.title || ls.cf.bySlug?.[sl]?.title || pend[sl]?.title || sl;
+  const history = lastNDayKeys(16 * 7).map(k => {
+    const that = solvedOn.get(k), e = log[k], sd = setDone(k);
+    return { day: k, solved: that?.size ?? 0, titles: that ? [...that.keys()].slice(0, 12).map(titleOf) : [],
+             n: e?.n ?? 0, done: sd ?? 0, frac: e?.n ? Math.min(1, (sd ?? 0) / e.n) : null };
+  });
   // problems solved (either site) in the last 7 days
   const weekAgo = now - 7 * 864e5;
-  const weekSolved = new Set(ls.attempts.filter(a => a.correct && a.ts >= weekAgo).map(a => a.slug)).size;
+  const weekSolved = new Set(acceptedEvents(ls, pend).filter(([, t]) => t >= weekAgo).map(([sl]) => sl)).size;
   return {
     ok: true, day, n, items, done, streak, longest: Math.max(longest, streak), history, weekSolved, since: ls.since,
     current: state.current.map(k => ({ key: k, label: state.units.find(u => u.key === k)?.label || k })),
