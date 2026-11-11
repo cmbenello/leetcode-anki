@@ -442,7 +442,7 @@ function renderAccuracy(a) {
   }
   const untagged = a.month.misses - a.month.tagged;
   note.textContent = !a.month.misses ? 'No misses in the last 30 days.'
-    : !a.month.tagged ? `${a.month.misses} solve${a.month.misses === 1 ? '' : 's'} with a miss this month. After an Accepted, press 1–6 to say what tripped you up.`
+    : !a.month.tagged ? `${a.month.misses} solve${a.month.misses === 1 ? '' : 's'} with a miss this month. After an Accepted, press 1–6 for each thing that tripped you up.`
     : untagged > 0 ? `last 30 days · ${untagged} miss${untagged === 1 ? '' : 'es'} not tagged` : 'last 30 days';
 }
 

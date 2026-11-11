@@ -95,7 +95,8 @@
   window.addEventListener('keydown', (e) => {
     if (retire()) return;
     // Held a moment too long, the key auto-repeats after the card has gone.
-    if (swallow && e.key === swallow.key && (e.repeat || Date.now() < swallow.until)) { eat(e); return; }
+    // (Once the slip card is up only true repeats: a quick 1 there is a pick.)
+    if (swallow && e.key === swallow.key && (e.repeat || (!miss && Date.now() < swallow.until))) { eat(e); return; }
     if (!root || root.classList.contains('lcanki-hidden')) return;
     if (e.key === 'Escape' || e.key === 'Esc') { eat(e); dismissPanel(); return; }
     if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
@@ -115,33 +116,44 @@
   function loadAccuracy() { send('getAccuracy').then((r) => { if (r?.ok) acc = r; }).catch(() => {}); }
   loadAccuracy();
 
-  // After an Accepted that came after a miss, one key says what it was. It
-  // owns 1–6 and Esc while it's up, like the rating card, and goes away by
-  // itself after 20 seconds so it never eats what you type next.
-  let miss = null;                      // { el, slug, timer }
+  // After an Accepted that came after a miss, say what it was: 1–6 toggle as
+  // many as apply, Enter (or Esc) closes. It opens the moment the rating card
+  // closes, not when the grade has synced (that took seconds); each pick is
+  // saved as soon as the grade is stored, so closing early or never pressing
+  // Enter loses nothing. It owns 1–6, Enter and Esc while it's up, like the
+  // rating card, and goes away by itself 20 seconds after your last key so it
+  // never eats what you type next.
+  let miss = null;                      // { el, slug, picked, ready, saving, queued, timer }
   function closeMiss() {
     if (!miss) return;
     clearTimeout(miss.timer);
     miss.el.remove();
     miss = null;
   }
-  function showMissCard(slug, f, rect) {
+  function missTimer() {
+    clearTimeout(miss.timer);
+    miss.timer = setTimeout(closeMiss, 20e3);
+  }
+  // ready: resolves true once the grade is stored (the tag goes on that rating)
+  function showMissCard(slug, f, rect, ready) {
     if (!acc?.kinds?.length) return;
     closeMiss();
     const el = document.createElement('div');
     el.id = 'lcanki-miss';
     el.setAttribute('role', 'group');
-    el.setAttribute('aria-label', 'What tripped you up? Press 1 to 6, Esc to skip');
+    el.setAttribute('aria-label', 'What tripped you up? Press 1 to 6 for each that applies, Enter when done');
     const parts = [];
     if (f.failsBeforeAc) parts.push(`${f.failsBeforeAc} wrong submission${f.failsBeforeAc === 1 ? '' : 's'}`);
     if (f.failedRuns) parts.push(`${f.failedRuns} failed run${f.failedRuns === 1 ? '' : 's'}`);
+    parts.push('pick any');
     const head = document.createElement('div');
     head.className = 'lcanki-miss-head';
     const h = document.createElement('span'); h.className = 'lcanki-miss-q'; h.textContent = 'What tripped you up?';
     const sub = document.createElement('span'); sub.className = 'lcanki-miss-sub'; sub.textContent = parts.join(' · ');
-    const x = document.createElement('button'); x.type = 'button'; x.className = 'lcanki-miss-x'; x.title = 'Skip (Esc)'; x.setAttribute('aria-label', 'Skip'); x.textContent = '×';
-    x.addEventListener('click', closeMiss);
-    head.append(h, sub, x);
+    const done = document.createElement('button'); done.type = 'button'; done.className = 'lcanki-miss-done';
+    done.title = 'Enter'; done.textContent = 'Skip';
+    done.addEventListener('click', closeMiss);
+    head.append(h, sub, done);
     const keys = document.createElement('div');
     keys.className = 'lcanki-miss-keys';
     acc.kinds.forEach((k, i) => {
@@ -149,9 +161,10 @@
       b.type = 'button';
       b.className = 'lcanki-miss-k' + (k.careless ? '' : ' lcanki-miss-deep');
       b.title = k.tip;
+      b.setAttribute('aria-pressed', 'false');
       const kb = document.createElement('b'); kb.textContent = String(i + 1);
       b.append(kb, document.createTextNode(k.label));
-      b.addEventListener('click', () => pickMiss(i));
+      b.addEventListener('click', () => toggleMiss(i));
       keys.appendChild(b);
     });
     el.append(head, keys);
@@ -162,23 +175,41 @@
       el.style.top = `${Math.max(8, Math.min(window.innerHeight - hgt - 8, rect.bottom - hgt))}px`;
       el.style.right = 'auto'; el.style.bottom = 'auto';
     }
-    miss = { el, slug, timer: setTimeout(closeMiss, 20e3) };
+    miss = { el, slug, done, picked: new Set(), ready: Promise.resolve(ready).catch(() => false),
+             saving: Promise.resolve(), queued: false, timer: 0 };
+    missTimer();
   }
-  function pickMiss(i) {
-    if (!miss) return;
+  function toggleMiss(i) {
     const k = acc?.kinds?.[i];
-    if (!k) return;
-    const slug = miss.slug;
-    miss.el.querySelectorAll('.lcanki-miss-k')[i]?.classList.add('on');
-    send('tagMistake', { slug, mistake: k.key }).then(() => loadAccuracy());
-    setTimeout(closeMiss, 260);
+    if (!miss || !k) return;
+    const m = miss;
+    const on = !m.picked.has(k.key);
+    if (on) m.picked.add(k.key); else m.picked.delete(k.key);
+    const b = m.el.querySelectorAll('.lcanki-miss-k')[i];
+    b?.classList.toggle('on', on);
+    b?.setAttribute('aria-pressed', String(on));
+    m.done.textContent = m.picked.size ? 'Done' : 'Skip';
+    m.done.classList.toggle('on', m.picked.size > 0);
+    missTimer();
+    saveMiss(m);
+  }
+  // One save in flight at a time; the one that runs sends the set as it is
+  // then, so quick toggles end with the last state stored.
+  function saveMiss(m) {
+    if (m.queued) return;
+    m.queued = true;
+    m.saving = m.saving.then(() => m.ready).then((ok) => {
+      m.queued = false;
+      if (!ok) return null;
+      return send('tagMistake', { slug: m.slug, mistakes: acc.kinds.map(k => k.key).filter(k => m.picked.has(k)) });
+    }).then(() => loadAccuracy()).catch(() => { m.queued = false; });
   }
   window.addEventListener('keydown', (e) => {
     if (!miss || retire()) return;
-    if (e.key === 'Escape' || e.key === 'Esc') { eat(e); closeMiss(); return; }
+    if (e.key === 'Escape' || e.key === 'Esc' || e.key === 'Enter') { eat(e); closeMiss(); return; }
     if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
     const n = Number(e.key);
-    if (Number.isInteger(n) && n >= 1 && n <= (acc?.kinds?.length || 0)) { eat(e); if (!e.repeat) pickMiss(n - 1); }
+    if (Number.isInteger(n) && n >= 1 && n <= (acc?.kinds?.length || 0)) { eat(e); if (!e.repeat) toggleMiss(n - 1); }
   }, true);
   window.addEventListener('popstate', closeMiss);
 
@@ -976,24 +1007,35 @@
     }, 120);
     resetTimer();
 
-    const codeData = await getCodeFromPage();
-    const resp = await send('grade', {
-      slug,
-      title: currentTitle(),
-      quality,
-      durationMs: totalMs,
-      readingMs: readMs,
-      codingMs: codeMs,
-      code: codeData?.code ?? null,
-      language: codeData?.language ?? null,
-      url: location.href,
-      submission: lastSubmission ? { status: lastSubmission.status, at: lastSubmission.at } : null,
-      factors,
-      perceived,                     // 1 easy … 4 hard: how it felt, for the predictor
-    });
+    // missed on the way (a wrong submission, or a Run that failed): ask what
+    // it was as the rating card goes, not after the grade has synced
+    let gradeStored;
+    const ready = new Promise((r) => { gradeStored = r; });
+    if ((factors.failsBeforeAc || 0) > 0 || (factors.failedRuns || 0) > 0) {
+      setTimeout(() => showMissCard(slug, factors, barRect, ready), 130);
+    }
+
+    let resp = null;
+    try {
+      const codeData = await getCodeFromPage();
+      resp = await send('grade', {
+        slug,
+        title: currentTitle(),
+        quality,
+        durationMs: totalMs,
+        readingMs: readMs,
+        codingMs: codeMs,
+        code: codeData?.code ?? null,
+        language: codeData?.language ?? null,
+        url: location.href,
+        submission: lastSubmission ? { status: lastSubmission.status, at: lastSubmission.at } : null,
+        factors,
+        perceived,                     // 1 easy … 4 hard: how it felt, for the predictor
+      });
+    } finally {
+      gradeStored(!!resp?.ok);
+    }
     newAttempt();
-    // missed on the way (a wrong submission, or a Run that failed): what was it?
-    if (resp?.ok && ((factors.failsBeforeAc || 0) > 0 || (factors.failedRuns || 0) > 0)) showMissCard(slug, factors, barRect);
 
     if (!resp?.ok) {
       console.warn('[lcanki] grade failed:', resp?.error);

@@ -378,7 +378,7 @@
 #lcanki-root .lcanki-panel.lcanki-bar { cursor: grab; touch-action: none; }
 #lcanki-root .lcanki-panel.lcanki-bar.lcanki-dragging { cursor: grabbing; }
 
-/* What tripped you up: after an Accepted that came after a miss. */
+/* What tripped you up: after an Accepted that came after a miss. Pick any. */
 #lcanki-miss {
   position: fixed; right: 24px; bottom: 24px; z-index: 2147483647;
   font: 13px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -391,10 +391,13 @@
 #lcanki-miss .lcanki-miss-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 9px; }
 #lcanki-miss .lcanki-miss-q { font-weight: 500; color: rgba(240, 242, 246, 0.96); }
 #lcanki-miss .lcanki-miss-sub { color: rgba(206, 210, 217, 0.5); font-size: 12px; flex: 1; }
-#lcanki-miss .lcanki-miss-x {
-  background: none; border: 0; cursor: pointer; color: rgba(206, 210, 217, 0.45); font: 16px/1 inherit; padding: 2px 6px;
+#lcanki-miss .lcanki-miss-done {
+  background: none; border: 1px solid transparent; border-radius: 8px; cursor: pointer;
+  color: rgba(206, 210, 217, 0.5); font: 500 12px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; padding: 5px 9px;
 }
-#lcanki-miss .lcanki-miss-x:hover { color: rgba(240, 242, 246, 0.95); }
+#lcanki-miss .lcanki-miss-done:hover { color: rgba(240, 242, 246, 0.95); }
+#lcanki-miss .lcanki-miss-done.on { color: rgba(240, 242, 246, 0.95); border-color: rgba(206, 210, 217, 0.25); }
+#lcanki-miss .lcanki-miss-done::after { content: " ↵"; opacity: 0.55; }
 #lcanki-miss .lcanki-miss-keys { display: flex; flex-wrap: wrap; gap: 6px; }
 #lcanki-miss .lcanki-miss-k {
   display: inline-flex; align-items: center; gap: 7px; padding: 5px 10px 5px 5px; cursor: pointer;

@@ -137,7 +137,7 @@ export function coachInput({ state, attempts = [], mastery = [], plan = null, ca
       problem: clip(a.title, 80), site: a.site, rating: a.rating ?? null, ...(a.difficulty ? { difficulty: a.difficulty } : {}),
       tags: (a.tags || []).slice(0, 5), solved: !!a.correct, wrongSubmissions: a.fails ?? null, failedRuns: a.failedRuns ?? 0,
       minutes: a.seconds ? Math.round(a.seconds / 60) : null, felt: a.felt ?? null, peekedEditorial: !!a.peeked,
-      hints: a.hints || 0, ...(a.mistake ? { trippedUpBy: a.mistake } : {}), daysAgo: ago(a.t, now),
+      hints: a.hints || 0, ...(a.mistakes?.length ? { trippedUpBy: a.mistakes } : {}), daysAgo: ago(a.t, now),
     })),
     abilityByConcept: {
       weakest: confident.slice(0, 6).map(m => ({ concept: m.concept, rating: Math.round(m.theta), attempts: m.n })),

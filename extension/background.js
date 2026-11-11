@@ -21,7 +21,7 @@ import { primaryTopic, topicTags, TOPICS } from './lib/topics.js';
 import { subtopicOf, subtopicTags, subtopicLabel } from './lib/subtopics.js';
 import { topicStrength, cleanScore } from './lib/strength.js';
 import { curriculumState, pickDaily, lcRating, inUnit, UNIT_BY_KEY, ICPC_TOPICS, LEARN_P, unitsFor } from './lib/curriculum.js';
-import { accuracy, MISTAKES, MISTAKE_BY_KEY } from './lib/mistakes.js';
+import { accuracy, MISTAKES, MISTAKE_BY_KEY, mistakesOf } from './lib/mistakes.js';
 import { coachInput, validatePlan, coachMessage, helperError, coachModelOf, COACH_HOST, COACH_MIN_GAP_MS } from './lib/coach.js';
 import { solvesFrom, settleCoverage, dueFamilies, RANK, COVER_MIN } from './lib/sisters.js';
 import { parseSnapshot, compactSubs, mergeSubs, cfAttempts, cfSolved, fetchCfCatalog, fetchCfStatus, drillCfId, isCf, cfUrl, cfSlug } from './lib/codeforces.js';
@@ -368,16 +368,21 @@ function normalizeProblemUrl(url) {
   }
 }
 
-// What tripped you up, from the step after the rating card (content/leetcode.js):
-// goes on the rating you just gave, if it was in the last half hour.
-async function tagMistake({ slug, mistake }) {
-  if (!MISTAKE_BY_KEY[mistake]) return { ok: false, error: 'unknown mistake' };
+// What tripped you up, from the card after the rating card (content/leetcode.js):
+// goes on the rating you just gave, if it was in the last half hour. `mistakes`
+// is the whole set you've picked so far (the card sends it again on every
+// toggle, so an empty list clears it); a single `mistake` still works.
+async function tagMistake({ slug, mistakes, mistake }) {
+  const given = Array.isArray(mistakes) ? mistakes : mistake != null ? [mistake] : null;
+  if (!given || given.some(k => !MISTAKE_BY_KEY[k])) return { ok: false, error: 'unknown mistake' };
   const card = slug ? await getCard(slug) : null;
   const h = card?.history?.at(-1);
   if (!h || Date.now() - h.t > 30 * 60e3) return { ok: false, error: 'no recent rating to tag' };
-  h.mistake = mistake;
+  const keys = mistakesOf({ mistakes: given });
+  delete h.mistake;
+  if (keys.length) h.mistakes = keys; else delete h.mistakes;
   await upsertCard(card);
-  return { ok: true };
+  return { ok: true, mistakes: keys };
 }
 
 async function handleGrade({ slug, title, quality, durationMs, readingMs, codingMs, code, language, url, submission, factors, perceived }) {
@@ -959,7 +964,7 @@ function cardsToAttempts(cards, metaAll) {
                  fails: h.factors?.failsBeforeAc ?? null, hints: h.factors?.hints ?? 0,
                  failedRuns: h.factors?.failedRuns ?? 0,
                  // what tripped you up, when you said (lib/mistakes.js)
-                 mistake: h.mistake ?? null });
+                 mistakes: mistakesOf(h) });
     }
     // NeetCode completions have no time: they can't join a submission session,
     // but they ARE evidence you solved it. Count one solve, placed at the very
@@ -1073,7 +1078,7 @@ function ensureCatalog({ force = false } = {}) {
 // tab asks for it from several places at once (the ring's strength, Next up,
 // Today, the coach), and replaying every attempt each time is what made the
 // ICPC view slow to appear. The fingerprint is cheap to read; a grade, a new
-// submission, a sync or a catalog refresh changes it.
+// submission, a tag on what tripped you up, a sync or a catalog refresh changes it.
 let lsMemo = null;                         // { fp, value }
 async function learnerState({ keep = null } = {}) {
   await haveCatalog();
@@ -1086,10 +1091,17 @@ async function learnerState({ keep = null } = {}) {
   const cfSubs = on ? (await getCfSubs()).subs : [];
   const cfGrades = on ? await getCfGrades() : {};
   if (!keep) {
-    let h = 0, sub = 0;
-    for (const c of Object.values(cards)) { h += (c.history?.length || 0); sub += (c.submissions?.length || 0); }
+    // tags: a small hash of what tripped you up (tagMistake changes neither count)
+    let h = 0, sub = 0, tags = 0;
+    for (const c of Object.values(cards)) {
+      h += (c.history?.length || 0); sub += (c.submissions?.length || 0);
+      for (const e of c.history || []) {
+        if (!e?.mistakes && !e?.mistake) continue;
+        for (const ch of `${c.slug}:${e.t}:${mistakesOf(e).join(',')};`) tags = (tags * 31 + ch.charCodeAt(0)) | 0;
+      }
+    }
     const g = Object.values(cfGrades);
-    const fp = `${Object.keys(cards).length}:${h}:${sub}:${Object.keys(rawMeta).length}:${cfSubs.length}:${cfSubs.at(-1)?.id ?? ''}:${cat.at}:${cf.at}:${g.length}:${g.reduce((n, x) => n + (x.perceived || 0), 0)}`;
+    const fp = `${Object.keys(cards).length}:${h}:${sub}:${tags}:${Object.keys(rawMeta).length}:${cfSubs.length}:${cfSubs.at(-1)?.id ?? ''}:${cat.at}:${cf.at}:${g.length}:${g.reduce((n, x) => n + (x.perceived || 0), 0)}`;
     if (lsMemo?.fp === fp) return lsMemo.value;
     const value = buildLearnerState(cards, rawMeta, cat, cf, cfSubs, null, cfGrades);
     lsMemo = { fp, value };
@@ -1571,7 +1583,7 @@ async function runCoach(force) {
     return { title: p?.title || a.slug, site: p?.site || 'leetcode', rating: p?.rating ?? null, difficulty: p?.difficulty,
              tags: p ? (p.site === 'codeforces' ? p.cfTags : p.lcTags) : a.tags, correct: a.correct, fails: a.fails,
              failedRuns: a.failedRuns, seconds: a.seconds, felt: a.perceived ?? null, peeked: !!a.factors?.peeked,
-             hints: a.factors?.hints || a.hints || 0, mistake: MISTAKE_BY_KEY[a.mistake]?.label ?? null, t: a.ts };
+             hints: a.factors?.hints || a.hints || 0, mistakes: mistakesOf(a).map(k => MISTAKE_BY_KEY[k].label), t: a.ts };
   });
   const today = (await chrome.storage.local.get(DAILY_KEY))[DAILY_KEY];
   const input = coachInput({ state, attempts: recent, mastery: mastery(ls.st), plan, candidates,
@@ -2517,7 +2529,7 @@ function renderProblemReadme(card, meta) {
       // Runs: how many, and how many came back wrong (older entries didn't track them)
       const runs = f?.runs == null ? '—' : f.failedRuns ? `${f.runs} (${f.failedRuns} wrong)` : String(f.runs);
       const fails = f?.failsBeforeAc == null ? '—' : String(f.failsBeforeAc);
-      const slip = MISTAKE_BY_KEY[h.mistake]?.label || '—';
+      const slip = mistakesOf(h).map(k => MISTAKE_BY_KEY[k].label).join(', ') || '—';
       lines.push(`| ${when} | ${grade} | ${result} | ${fmtSec(h.durationMs)} | ${fmtSec(h.readingMs)} | ${fmtSec(h.codingMs)} | ${runs} | ${fails} | ${slip} | ${h.lang || '—'} |`);
     }
   }

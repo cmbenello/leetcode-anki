@@ -552,14 +552,28 @@ test('what tripped you up: tagged on the rating just given, counted on Today and
   freshStore();
   await acThenGrade({ peeked: false, hints: 0, failsBeforeAc: 1, failedRuns: 1, startedAt: Date.now() - 10 * 60e3 });
   assert.equal((await send({ kind: 'tagMistake', slug: 'two-sum', mistake: 'made-up' })).ok, false, 'only the six kinds');
-  assert.equal((await send({ kind: 'tagMistake', slug: 'two-sum', mistake: 'edge' })).ok, true);
-  assert.equal(store.cards['two-sum'].history.at(-1).mistake, 'edge');
+  assert.equal((await send({ kind: 'tagMistake', slug: 'two-sum', mistakes: ['edge', 'made-up'] })).ok, false, 'not even mixed in');
+  assert.equal((await send({ kind: 'tagMistake', slug: 'two-sum', mistake: 'edge' })).ok, true, 'one key still works');
+  assert.deepEqual(store.cards['two-sum'].history.at(-1).mistakes, ['edge']);
+  // the card sends the whole set on every toggle: several, in list order, no repeats
+  assert.deepEqual((await send({ kind: 'tagMistake', slug: 'two-sum', mistakes: ['misread', 'edge', 'edge'] })).mistakes, ['edge', 'misread']);
+  const h = store.cards['two-sum'].history.at(-1);
+  assert.deepEqual(h.mistakes, ['edge', 'misread']);
+  assert.equal(h.mistake, undefined, 'one field, not two');
   const acc = await send({ kind: 'getAccuracy' });
   assert.ok(acc.ok && acc.kinds.length === 6);
   assert.deepEqual(acc.week, { solves: 1, firstTry: 0, rate: 0 }, 'a wrong submission first: not first try');
-  assert.deepEqual(acc.mistakes.map(m => [m.key, m.n]), [['edge', 1]]);
+  assert.deepEqual(acc.mistakes.map(m => [m.key, m.n]), [['edge', 1], ['misread', 1]], 'each slip counted');
+  assert.deepEqual(acc.month, { solves: 1, misses: 1, tagged: 1 }, 'still one tagged solve');
   const t = await send({ kind: 'getToday' });
-  assert.deepEqual(t.accuracy.mistakes.map(m => m.key), ['edge'], 'the new tab gets it with Today');
+  assert.deepEqual(t.accuracy.mistakes.map(m => m.key), ['edge', 'misread'], 'the new tab gets it with Today');
+  // untoggled down to nothing: cleared
+  assert.equal((await send({ kind: 'tagMistake', slug: 'two-sum', mistakes: [] })).ok, true);
+  assert.equal(store.cards['two-sum'].history.at(-1).mistakes, undefined);
+  assert.equal((await send({ kind: 'getAccuracy' })).month.tagged, 0);
+  // a rating tagged before you could pick several still reads
+  store.cards['two-sum'].history.at(-1).mistake = 'typo';
+  assert.deepEqual((await send({ kind: 'getAccuracy' })).mistakes.map(m => m.key), ['typo']);
   store.cards['two-sum'].history.at(-1).t -= 31 * 60e3;
   assert.equal((await send({ kind: 'tagMistake', slug: 'two-sum', mistake: 'typo' })).ok, false, 'an old rating isn\'t retagged');
   assert.equal((await send({ kind: 'tagMistake', slug: 'never-seen', mistake: 'typo' })).ok, false);

@@ -1,8 +1,8 @@
 // What tripped you up, and how often you get it right first time.
 //
 // After an Accepted that came after a miss (a wrong submission or a failed
-// Run), the rating card asks what the miss was: one key, from the list
-// below. Four are careless slips (the ones practice should drive to zero),
+// Run), the rating card asks what the miss was: any of the list below (one
+// key each; a miss can be more than one thing). Four are careless slips (the ones practice should drive to zero),
 // two are about the solution itself. accuracy() turns that, and the wrong
 // submissions already counted on every attempt, into the numbers the new tab
 // shows (and the coach and the tracker README read).
@@ -20,13 +20,22 @@ export const MISTAKE_BY_KEY = Object.freeze(Object.fromEntries(MISTAKES.map(m =>
 
 const DAY = 864e5;
 
+// The slips on a history entry or attempt, in list order: `mistakes` (a list)
+// or, from before you could pick several, `mistake` (one key). Unknown keys
+// are dropped.
+export function mistakesOf(x) {
+  const given = Array.isArray(x?.mistakes) ? x.mistakes : x?.mistake != null ? [x.mistake] : [];
+  return MISTAKES.map(m => m.key).filter(k => given.includes(k));
+}
+
 /**
- * attempts: [{ ts, correct, fails, failedRuns?, mistake? }] (background.js learnerState)
+ * attempts: [{ ts, correct, fails, failedRuns?, mistakes? }] (background.js learnerState)
  * → {
  *     week, prev:  { solves, firstTry, rate }   this week and the one before: Accepted
  *                  with no wrong submission first (a failed Run you caught is fine)
  *     month:       { solves, misses, tagged }   last 30 days: solves with a miss, and how many you tagged
  *     mistakes:    [{ key, label, careless, n }] last 30 days, most first
+ *                  (a solve tagged with two slips counts once for each)
  *     careless:    how many of those were careless slips
  *   }
  */
@@ -43,7 +52,7 @@ export function accuracy(attempts = [], { now = Date.now() } = {}) {
   const missed = month.filter(a => a.fails > 0 || (a.failedRuns || 0) > 0);
   const count = (xs) => {
     const m = new Map();
-    for (const a of xs) if (MISTAKE_BY_KEY[a.mistake]) m.set(a.mistake, (m.get(a.mistake) || 0) + 1);
+    for (const a of xs) for (const k of mistakesOf(a)) m.set(k, (m.get(k) || 0) + 1);
     return m;
   };
   const c30 = count(month);
@@ -52,7 +61,7 @@ export function accuracy(attempts = [], { now = Date.now() } = {}) {
 
   return {
     week, prev,
-    month: { solves: month.length, misses: missed.length, tagged: missed.filter(a => MISTAKE_BY_KEY[a.mistake]).length },
+    month: { solves: month.length, misses: missed.length, tagged: missed.filter(a => mistakesOf(a).length).length },
     mistakes, careless: mistakes.filter(m => m.careless).reduce((s, m) => s + m.n, 0),
   };
 }

@@ -1,7 +1,7 @@
 // Run with:  node tests/mistakes.test.js
 // What tripped you up, and how often you get it right first time.
 import assert from 'node:assert/strict';
-import { accuracy, MISTAKES } from '../extension/lib/mistakes.js';
+import { accuracy, MISTAKES, mistakesOf } from '../extension/lib/mistakes.js';
 
 const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
@@ -28,6 +28,22 @@ test('what tripped you up: the last 30 days, most first; misses you didn\'t tag 
   assert.deepEqual(r.mistakes.map(m => [m.key, m.n]), [['edge', 2], ['bounds', 1], ['idea', 1]]);
   assert.equal(r.careless, 3);
   assert.deepEqual(r.month, { solves: 6, misses: 6, tagged: 4 });
+});
+
+test('a solve can carry several slips: each one counted, the solve tagged once', () => {
+  const r = accuracy([a(1, 1, { mistakes: ['edge', 'bounds'] }), a(2, 1, { mistakes: ['edge'] }), a(3, 1, { mistakes: [] }),
+                      a(4, 2, { mistake: 'idea' })], { now: NOW });
+  assert.deepEqual(r.mistakes.map(m => [m.key, m.n]), [['edge', 2], ['bounds', 1], ['idea', 1]]);
+  assert.equal(r.careless, 3);
+  assert.deepEqual(r.month, { solves: 4, misses: 4, tagged: 3 }, 'an empty list is untagged; an old single tag still counts');
+});
+
+test('mistakesOf: the list or an old single key, list order, unknown keys dropped', () => {
+  assert.deepEqual(mistakesOf({ mistakes: ['typo', 'bounds', 'nope', 'typo'] }), ['bounds', 'typo']);
+  assert.deepEqual(mistakesOf({ mistake: 'edge' }), ['edge']);
+  assert.deepEqual(mistakesOf({ mistakes: [], mistake: 'edge' }), [], 'the list wins once there is one');
+  assert.deepEqual(mistakesOf({}), []);
+  assert.deepEqual(mistakesOf(null), []);
 });
 
 let failed = 0;

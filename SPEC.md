@@ -63,7 +63,7 @@ The point is to (a) stop re-solving the same easy problems and (b) actually have
 - [x] Per-problem error stats: AC/WA/TLE/RE/CE counts in popup + per-problem README
 - [x] Tag-level aggregation: per-site README shows "Trouble tags" ranked by AC rate
 - [ ] Capture failed test case (input + expected + actual) on Wrong Answer via DOM scrape
-- [x] Root-cause buckets for misses: tagged with one key after an Accepted that followed a miss (off-by-one, edge case, misread, typo, wrong idea, too slow; `lib/mistakes.js`) instead of an LLM guessing; the coach reads the tags
+- [x] Root-cause buckets for misses: tagged after an Accepted that followed a miss, as many as apply (off-by-one, edge case, misread, typo, wrong idea, too slow; `lib/mistakes.js`) instead of an LLM guessing; the coach reads the tags
 - [x] Surface "you commonly make X" insights: the new tab's first-try column, the tracker README and each problem's review table (a reminder popup on Run was tried and removed: it got in the way)
 - [x] First-try rate (Accepted with no wrong submission first), this week against last
 - [ ] Trend over months: is the careless-slip rate actually falling?
