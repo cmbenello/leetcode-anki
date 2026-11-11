@@ -266,6 +266,19 @@ export function mountGraph(root, { onUnit, onOpen } = {}) {
     ctx.textBaseline = 'middle';
     const rank = { now: 0, open: 1, done: 2, next: 3, locked: 4 };
     const placed = [];
+    // topic arcs' names around the outside, like the ring's (unit names keep clear of them)
+    ctx.font = `12.5px ${FONT}`;
+    for (const sec of L.sectors) {
+      const lr = L.R + 30, x = L.cx + Math.cos(sec.mid) * lr, y = L.cy + Math.sin(sec.mid) * lr;
+      const c = Math.cos(sec.mid);
+      const align = Math.abs(c) < 0.3 ? 'center' : c > 0 ? 'left' : 'right';
+      const txt = `${sec.label} ${sec.done}/${sec.total}`;
+      const w = ctx.measureText(txt).width, x0 = align === 'left' ? x : align === 'right' ? x - w : x - w / 2;
+      placed.push([x0 - 4, y - 9, x0 + w + 4, y + 9]);
+      ctx.textAlign = align;
+      ctx.fillStyle = 'rgba(206,210,217,0.5)';
+      ctx.fillText(txt, x, y);
+    }
     const order = [...L.nodes].sort((p, q) => (hover?.node === q) - (hover?.node === p) || rank[p.status] - rank[q.status]);
     for (const n of order) {
       const on = hover?.node === n;
@@ -290,15 +303,6 @@ export function mountGraph(root, { onUnit, onOpen } = {}) {
       ctx.fillText(txt, x, yy);
     }
 
-    // topic arcs' names around the outside, like the ring's
-    ctx.font = `12.5px ${FONT}`;
-    for (const sec of L.sectors) {
-      const lr = L.R + 30, x = L.cx + Math.cos(sec.mid) * lr, y = L.cy + Math.sin(sec.mid) * lr;
-      const c = Math.cos(sec.mid);
-      ctx.textAlign = Math.abs(c) < 0.3 ? 'center' : c > 0 ? 'left' : 'right';
-      ctx.fillStyle = 'rgba(206,210,217,0.5)';
-      ctx.fillText(`${sec.label} ${sec.done}/${sec.total}`, x, y);
-    }
     if (popIn && k < 1) requestAnimationFrame(draw);
     else popIn = null;
   }
