@@ -409,6 +409,7 @@ try { pathOpen = localStorage.getItem('lcanki.path') === 'open'; } catch (e) { /
 // the curriculum as a graph, drawn like the practice ring (newtab/icpc-graph.js):
 // drawn only while it's on screen, so new dots pop in where you can see them
 const icMap = mountGraph($('#icpc-map'), {
+  fitAbove: () => $('#ic-today'),           // today's problems stay on screen under the graph
   onUnit: async (unit) => {
     const r = await send('getUnitPicks', { unit, k: 3 });
     return r?.ok ? r.recs.map(x => ({ ...x, href: x.site === 'leetcode' ? problemHref(x.url, null) : x.url })) : [];
@@ -451,9 +452,8 @@ function renderIcpc(r) {
   const current = r.current.map(c => c.key);
   mapData = { units: core, current, topics: r.topics, statusOf: (u) => unitStatus(u, byKey, current),
               done: core.filter(u => u.done).length, total: core.length, week: r.weekSolved ?? 0,
-              // the room Today needs under the graph: its heading and a line per problem
-              below: 64 + 28 * Math.max(1, r.items.length) };
-  if (icpcMode) icMap.update(mapData);
+              // what's under it changed size: the graph refits (it measures Today itself)
+              below: r.items.map(x => x.title).join('|') };
   $('#ic-streak').textContent = r.streak || 0;
   renderAccuracy(r.accuracy);
   // today: the day's problems, ticked as you solve them
@@ -471,6 +471,7 @@ function renderIcpc(r) {
     li.append(mark, a);
     today.appendChild(li);
   }
+  if (icpcMode) icMap.update(mapData);      // after Today is filled: the graph fits itself above it
   // the streak calendar: columns are weeks, rows Monday to Sunday
   const cal = $('#ic-cal');
   cal.textContent = '';
@@ -793,10 +794,7 @@ function todayRow(it) {
   a.href = it.site === 'leetcode' ? problemHref(it.url, null) : it.url;
   a.textContent = it.title;
   title.appendChild(a);
-  const p = document.createElement('span');
-  p.className = 'fam-p';
-  p.title = 'Predicted chance you solve it without help';
-  p.textContent = it.p != null ? `${Math.round(it.p * 100)}%` : '';
+  // no predicted chance here: like the difficulty, it says how hard it is
   const swap = document.createElement('button');
   swap.type = 'button';
   swap.className = 'today-swap';
@@ -804,7 +802,7 @@ function todayRow(it) {
   swap.setAttribute('aria-label', 'Swap for another problem');
   swap.textContent = '↻';
   swap.addEventListener('click', () => loadToday(it.slug));
-  top.append(mark, slot, title, p, swap);
+  top.append(mark, slot, title, swap);
 
   const meta = document.createElement('div');
   meta.className = 'row-meta';

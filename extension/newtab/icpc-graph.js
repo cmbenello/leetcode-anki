@@ -199,7 +199,7 @@ function linkPath(path, L, a, b) {
 }
 
 /** Mount the graph. Returns { update({ units, current, topics, statusOf, done, total, week }), refresh() }. */
-export function mountGraph(root, { onUnit, onOpen } = {}) {
+export function mountGraph(root, { onUnit, onOpen, fitAbove } = {}) {
   root.innerHTML = `
     <div class="map-stage">
       <canvas class="map-canvas"></canvas>
@@ -218,12 +218,17 @@ export function mountGraph(root, { onUnit, onOpen } = {}) {
   try { seen = new Set(JSON.parse(localStorage.getItem(SEEN) || 'null') || []); } catch (e) { seen = null; }
 
   function size() {
-    // what's left of the window above Today (data.below: the room its list
-    // needs), so the day's problems are on screen without scrolling; wide
-    // rather than tall, but never flatter than 0.45
-    const top = stage.getBoundingClientRect().top + scrollY;
-    H = Math.round(Math.max(360, Math.min(innerHeight - top - (data?.below ?? 200), 1000)));
-    W = Math.round(Math.min(stage.clientWidth || 1000, 1500, H / 0.45));
+    // The window height left once what has to stay on screen under the graph
+    // (fitAbove: today's problems) is measured where it really ends, so long
+    // titles that wrap, a short window or browser zoom can't push it below the
+    // fold. Its distance from the graph's bottom doesn't depend on the graph's
+    // height. Wide and flat: as wide as the page allows, never flatter than 0.3.
+    const r = stage.getBoundingClientRect();
+    const el = fitAbove?.();
+    const er = el?.getBoundingClientRect();
+    const below = er && er.height ? Math.max(0, er.bottom - r.bottom) + 16 : 220;
+    H = Math.round(Math.max(240, Math.min(innerHeight - (r.top + scrollY) - below, innerHeight * 0.6, 900)));
+    W = Math.round(Math.min(stage.clientWidth || 1000, 1600, H / 0.3));
     dpr = Math.min(2, devicePixelRatio || 1);
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
     canvas.style.width = `${W}px`; canvas.style.height = `${H}px`;
