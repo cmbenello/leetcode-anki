@@ -28,6 +28,8 @@ export const BAND_SLACK = { below: 100, above: 300 };
 export const LEARN_P = 0.65;
 export const STRETCH_P = 0.4;
 export const REVIEW_P = 0.7;
+// Today's set: − / + go from 2 up to this (high enough that you won't run out)
+export const DAILY_MAX = 30;
 
 // The topics units belong to (a unit's dot on the skill tree takes its hue).
 export const ICPC_TOPICS = [
@@ -267,12 +269,12 @@ export function curriculumState(solves, { units = UNITS, drills = [], need = {},
  * pool:       candidate problems you haven't tried [{ slug, site, rating, cfTags/lcTags, title, ... }]
  * pOf(p):     predicted chance you solve it
  * review:     the sister for your biggest Due-now area, or null ({ slug, ... })
- * n:          how many (2–8)
+ * n:          how many (2–DAILY_MAX)
  * rng():      [0,1) for tie-breaks, seeded per day so the set is stable
  * → [{ slot: 'learn'|'stretch'|'review', unit, p, ...problem }]
  */
 export function pickDaily({ state, pool, pOf, review = null, n = 4, rng = Math.random }) {
-  n = Math.max(2, Math.min(8, n | 0));
+  n = Math.max(2, Math.min(DAILY_MAX, n | 0));
   const slots = [];
   const wantReview = n >= 3;
   const wantStretch = n >= 4 ? 1 : 0;

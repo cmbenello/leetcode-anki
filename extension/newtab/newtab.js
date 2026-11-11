@@ -1,7 +1,7 @@
 import { getCards, getSettings, setSettings } from '../lib/storage.js';
 import { dayKey, dayKeyMs, computeStreak } from '../lib/dates.js';
 import { mountGrowth } from './growth.js';
-import { skillTree, unitStatus, ICPC_TOPICS } from '../lib/curriculum.js';
+import { skillTree, unitStatus, ICPC_TOPICS, DAILY_MAX } from '../lib/curriculum.js';
 import { mountGraph } from './icpc-graph.js';
 
 // Where problem links go: LeetCode, or NeetCode's page when one exists.
@@ -867,7 +867,7 @@ function todayRow(it) {
 
 async function setDailyCount(delta) {
   const st = await getSettings();
-  const n = Math.max(2, Math.min(8, (Number(st.dailyCount) || 4) + delta));
+  const n = Math.max(2, Math.min(DAILY_MAX, (Number(st.dailyCount) || 4) + delta));
   if (n === (Number(st.dailyCount) || 4)) return;
   await setSettings({ dailyCount: n });
   loadToday();

@@ -42,7 +42,7 @@ const DEFAULT_SETTINGS = {
   cfHandle: '',
   // what the "template" button on a Codeforces problem copies: 'python' (for PyPy) | 'cpp'
   cfTemplate: 'python',
-  // how many problems in the daily set (2–8)
+  // how many problems in the daily set (2–30, DAILY_MAX in curriculum.js)
   dailyCount: 4,
   // the path (curriculum) counts solves from this day on (ms; set the first time it's shown)
   icpcSince: null,

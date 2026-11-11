@@ -20,7 +20,7 @@ import { validatePhases, normalizePhases, phasesFor, phaseSummary } from './lib/
 import { primaryTopic, topicTags, TOPICS } from './lib/topics.js';
 import { subtopicOf, subtopicTags, subtopicLabel } from './lib/subtopics.js';
 import { topicStrength, cleanScore } from './lib/strength.js';
-import { curriculumState, pickDaily, lcRating, inUnit, UNIT_BY_KEY, ICPC_TOPICS, LEARN_P, unitsFor } from './lib/curriculum.js';
+import { curriculumState, pickDaily, lcRating, inUnit, UNIT_BY_KEY, ICPC_TOPICS, LEARN_P, unitsFor, DAILY_MAX } from './lib/curriculum.js';
 import { accuracy, MISTAKES, MISTAKE_BY_KEY, mistakesOf } from './lib/mistakes.js';
 import { coachInput, validatePlan, coachMessage, helperError, coachModelOf, COACH_HOST, COACH_MIN_GAP_MS } from './lib/coach.js';
 import { solvesFrom, settleCoverage, dueFamilies, RANK, COVER_MIN } from './lib/sisters.js';
@@ -1365,7 +1365,7 @@ function acceptedSince(ls, pend, from) {
 
 async function getToday({ swap = null } = {}) {
   cfSync().catch(() => {});
-  const n = Math.max(2, Math.min(8, Number((await getSettings()).dailyCount) || 4));
+  const n = Math.max(2, Math.min(DAILY_MAX, Number((await getSettings()).dailyCount) || 4));
   const day = todayKey();
   const ls = await curriculumInputs();
   const coach = await getCoach();
@@ -1392,7 +1392,8 @@ async function getToday({ swap = null } = {}) {
     for (let i = items.length - 1; i >= 0 && items.length > n; i--) if (!solvedNow.has(items[i].slug)) items.splice(i, 1);
     if (items.length < n) {
       const have = new Set([...items.map(x => x.slug), ...(saved.swapped || [])]);
-      const more = pickDaily({ state, pool: dailyPool(ls, [...have]), pOf: (p) => predictItem(ls.st, p, now), review: null, n: 8, rng });
+      // as many as are missing, +2 for the stretch and review slots (they sort last, so learn problems go in first)
+      const more = pickDaily({ state, pool: dailyPool(ls, [...have]), pOf: (p) => predictItem(ls.st, p, now), review: null, n: n - items.length + 2, rng });
       const order = { learn: 0, stretch: 1, review: 2 };
       items.push(...more.sort((a, b) => order[a.slot] - order[b.slot]).slice(0, n - items.length));
     }
@@ -1609,7 +1610,7 @@ async function runCoach(force) {
   await chrome.storage.local.set({ [COACH_KEY]: { ...(prev || {}), tried: now } });   // one try per gap, even if it fails
   const plan = prev?.plan || null;
   const state = curriculumState(ls.solves, curOpts(ls, plan));
-  const n = Math.max(2, Math.min(8, Number(settings.dailyCount) || 4));
+  const n = Math.max(2, Math.min(DAILY_MAX, Number(settings.dailyCount) || 4));
 
   // the shortlist: for the units in play, the unseen problems nearest a ~65% chance
   const inPlay = state.units.filter(u => u.open && !u.done)

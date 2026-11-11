@@ -461,6 +461,22 @@ test('− / + on Today keep the set and what you\'ve done: fewer drops unfinishe
   assert.equal(more.done, 1);
 });
 
+test('Today goes past 8: + keeps adding to the set, and a new day makes that many', async () => {
+  freshStore();
+  const first = await send({ kind: 'getToday' });
+  store.settings = { ...(store.settings || {}), dailyCount: 12 };
+  const more = await send({ kind: 'getToday' });
+  assert.equal(more.n, 12);
+  assert.equal(more.items.length, 12);
+  assert.deepEqual(more.items.slice(0, 4).map(x => x.slug), first.items.map(x => x.slug), 'the set is kept');
+  assert.equal(new Set(more.items.map(x => x.slug)).size, 12, 'no repeats');
+  store.dailySet = null;                                        // a new set at the same count
+  const fresh = await send({ kind: 'getToday' });
+  assert.equal(fresh.items.length, 12);
+  store.settings.dailyCount = 99;
+  assert.equal((await send({ kind: 'getToday' })).n, 30, 'capped at DAILY_MAX');
+});
+
 test('Today ticks any Accepted since the set was made: after a peek, and one you never rated', async () => {
   freshStore();
   const first = await send({ kind: 'getToday' });
