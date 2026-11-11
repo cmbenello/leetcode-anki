@@ -96,7 +96,7 @@ export function compactSubs(apiSubs = []) {
     const p = s.problem;
     if (!p?.contestId || !p.index || !s.verdict) continue;
     out.push({ id: s.id, t: s.creationTimeSeconds * 1000, slug: cfSlug(p.contestId, p.index), v: s.verdict,
-               c: s.author?.participantType === 'CONTESTANT' ? 1 : 0 });
+               c: s.author?.participantType === 'CONTESTANT' ? 1 : 0, l: s.programmingLanguage || null });
   }
   return out;
 }

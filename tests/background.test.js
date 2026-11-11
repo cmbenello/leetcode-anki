@@ -54,11 +54,14 @@ const EXT_DIR = new URL('../extension/', import.meta.url);
 // A personal, git-ignored *.local.json never leaks into tests: a test sets
 // `localSeed` when it wants one.
 let localSeed = null;
-globalThis.fetch = async (url) => {
+globalThis.fetch = async (url, init = {}) => {
   const u = String(url);
   if (/\.local\.json$/.test(u)) {
     return localSeed ? { ok: true, status: 200, json: async () => localSeed } : { ok: false, status: 404, json: async () => ({}) };
   }
+  // a stand-in GitHub (Git Data API) and codeforces.com, when a test sets them
+  if (u.startsWith('https://api.github.com/') && globalThis.__github) return globalThis.__github(u, init);
+  if (u.startsWith('https://codeforces.com/') && globalThis.__cfPage) return globalThis.__cfPage(u, init);
   if (!/^https?:/.test(u)) {
     const body = readFileSync(new URL(u, EXT_DIR), 'utf8');
     return { ok: true, status: 200, json: async () => JSON.parse(body), text: async () => body };
@@ -398,6 +401,44 @@ test('unit picks are consistent: today\'s problem for the unit first, then the s
   assert.equal(a.recs[0].today, true);
   assert.deepEqual(b.recs.map(x => x.slug), a.recs.map(x => x.slug), 'same list again');
   assert.equal(new Set(a.recs.map(x => x.slug)).size, a.recs.length, 'no repeats');
+});
+
+test('Codeforces in the tracker: a dashboard first, then a folder (with code) per new solve', async () => {
+  freshStore();
+  const trees = [];
+  const json = (body) => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) });
+  globalThis.__github = async (url, init) => {
+    const path = url.replace('https://api.github.com', '');
+    if (path === '/repos/me/tracker') return json({ default_branch: 'main' });
+    if (path.endsWith('/git/ref/heads/main')) return json({ object: { sha: 'p1' } });
+    if (path.includes('/git/commits/p1')) return json({ tree: { sha: 't1' } });
+    if (path.endsWith('/git/trees')) { trees.push(JSON.parse(init.body).tree.map(f => f.path)); return json({ sha: 't2' }); }
+    if (path.endsWith('/git/commits')) return json({ sha: 'c2' });
+    if (path.includes('/git/refs/heads/main')) return json({});
+    return { ok: false, status: 404, json: async () => ({}), text: async () => '' };
+  };
+  globalThis.__cfPage = async () => ({ ok: true, status: 200, text: async () => '<pre id="program-source-text">int main(){}</pre>' });
+  try {
+    store.settings = { ...(store.settings || {}), syncEnabled: true, githubToken: 't', githubRepo: 'me/tracker' };
+    const now = Date.now();
+    store.cfSubs = { handle: 'x', at: now, subs: [{ id: 10, t: now - 864e5, slug: 'cf-1000-A', v: 'OK', c: 0, l: 'GNU C++17' }] };
+    let r = await send({ kind: 'cfTrack' });
+    assert.ok(r.ok, r.error);
+    assert.ok(trees[0].includes('codeforces/README.md') && trees[0].includes('README.md'));
+    assert.ok(!trees[0].some(p => p.startsWith('codeforces/1000-A/')), 'history before joining: in the dashboard, no folder');
+    store.cfSubs.subs.push({ id: 11, t: now - 3600e3, slug: 'cf-1000-B', v: 'WRONG_ANSWER', c: 0, l: 'GNU C++17' },
+                           { id: 12, t: now, slug: 'cf-1000-B', v: 'OK', c: 0, l: 'GNU C++17' });
+    r = await send({ kind: 'cfTrack' });
+    assert.equal(r.committed, 1);
+    assert.deepEqual(trees[1].filter(p => p.startsWith('codeforces/1000-B/')).sort(),
+      ['codeforces/1000-B/README.md', 'codeforces/1000-B/meta.json', 'codeforces/1000-B/solution.cpp']);
+    assert.ok(trees[1].includes('codeforces/README.md'));
+    r = await send({ kind: 'cfTrack' });
+    assert.equal(r.skipped, 'nothing new');
+    assert.equal(trees.length, 2, 'no empty commits');
+  } finally {
+    delete globalThis.__github; delete globalThis.__cfPage;
+  }
 });
 
 test('★ star: set on a held solve, kept through Esc or a rating, shown on the graph', async () => {

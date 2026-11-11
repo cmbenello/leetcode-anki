@@ -99,7 +99,7 @@ async function safely(label, fn) {
 // One cell per local day, counting DISTINCT problems you touched — graded,
 // submitted or imported. Streak and "today" read the same map, so the three
 // can never disagree.
-function activityByDay(cards, quantCards = []) {
+function activityByDay(cards, quantCards = [], cfSubs = []) {
   const perDay = {};
   const add = (t, slug) => {
     if (!t) return;
@@ -113,6 +113,7 @@ function activityByDay(cards, quantCards = []) {
     for (const x of c.submissions ?? []) if (!x.undated) add(x.t, c.slug);
   }
   for (const q of quantCards) for (const t of q.reviewTs || []) add(t, `quant:${q.id}`);
+  for (const x of cfSubs) add(x.t, x.slug);                    // Codeforces submissions count too
   return Object.fromEntries(Object.entries(perDay).map(([k, set]) => [k, set.size]));
 }
 
@@ -840,7 +841,9 @@ async function loadDashboard() {
 
   $('#stat-due').textContent = r.due.length + quantDue.length;
   $('#stat-tracked').textContent = r.total + quantRows.length;
-  const activity = activityByDay(await getCards(), qrCards);
+  let cfSubs = [];
+  try { cfSubs = (await chrome.storage.local.get('cfSubs')).cfSubs?.subs || []; } catch (e) { /* none */ }
+  const activity = activityByDay(await getCards(), qrCards, cfSubs);
   const todayCount = activity[dayKey(new Date())] ?? 0;
   const streak = computeStreak(activity);
   $('#stat-today').textContent = todayCount;

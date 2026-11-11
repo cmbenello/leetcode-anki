@@ -24,6 +24,7 @@ import { curriculumState, pickDaily, lcRating, inUnit, UNIT_BY_KEY, ICPC_TOPICS,
 import { coachInput, validatePlan, coachMessage, helperError, coachModelOf, COACH_HOST, COACH_MIN_GAP_MS } from './lib/coach.js';
 import { solvesFrom, settleCoverage, dueFamilies, RANK, COVER_MIN } from './lib/sisters.js';
 import { parseSnapshot, compactSubs, mergeSubs, cfAttempts, cfSolved, fetchCfCatalog, fetchCfStatus, drillCfId, isCf, cfUrl } from './lib/codeforces.js';
+import { problemSummary, problemFiles as cfProblemFiles, dashboard as cfDashboard, langExt, submissionUrl, parseSubmissionSource } from './lib/cf-tracker.js';
 
 const LANG_EXT = {
   python: 'py', python3: 'py',
@@ -122,6 +123,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         case 'getToday': {
           sendResponse(await getToday({ swap: msg.swap || null }));
+          break;
+        }
+        case 'cfTrack': {
+          sendResponse(await cfTrack());
           break;
         }
         case 'getCfState': {
@@ -1111,6 +1116,7 @@ function cfSync({ force = false } = {}) {
         const before = st.subs.length;
         st = { handle, at: Date.now(), subs: mergeSubs(st.subs, fresh), error: null };
         if (st.subs.length > before && before) setTimeout(() => coachRefresh().catch(() => {}), 0);
+        if (st.subs.length > before) setTimeout(() => cfTrack().catch((e) => console.warn('[lcanki] codeforces tracker', e)), 0);
       } catch (e) {
         st = { ...st, handle, at: Date.now(), error: e?.message || String(e) };
       }
@@ -1497,6 +1503,72 @@ async function getUnitPicks(key, k = 3) {
                   difficulty: p.site === 'codeforces' ? `Codeforces ${p.rating}` : `LeetCode ${p.difficulty}` };
   }).filter(Boolean);
   return { ok: true, unit: { key, label: unit.label }, recs };
+}
+
+// ---------- Codeforces in the tracker repo ----------
+// lib/cf-tracker.js: codeforces/README.md (a dashboard over all your
+// history) and a folder per problem solved since Codeforces joined the
+// tracker (README, meta.json, and the accepted code when the submission page
+// can be read). The first run only records where history starts, so it
+// doesn't fetch hundreds of old submission pages for their code. Commits are
+// queued, a few problems each, after a sync brings in new submissions.
+const CF_TRACK_KEY = 'cfTracker';        // { baseline (submission id), folders: [slugs], lastId }
+const CF_PER_COMMIT = 12;
+let cfTrackQueue = Promise.resolve();
+function cfTrack() {
+  const run = () => doCfTrack();
+  cfTrackQueue = cfTrackQueue.then(run, run);
+  return cfTrackQueue;
+}
+async function fetchCfSource(slug, id) {
+  const url = submissionUrl(slug, id);
+  if (!url) return null;
+  const res = await fetch(url, { credentials: 'include' });   // your own submission: your login can see it
+  if (!res.ok) return null;
+  return parseSubmissionSource(await res.text());
+}
+async function doCfTrack() {
+  const settings = await getSettings();
+  if (!settings.syncEnabled || !settings.githubToken || !settings.githubRepo) return { ok: false, off: true };
+  const { subs } = await getCfSubs();
+  if (!subs.length) return { ok: true, skipped: 'no submissions' };
+  const maxId = subs.reduce((m, x) => Math.max(m, x.id), 0);
+  let tr = (await chrome.storage.local.get(CF_TRACK_KEY))[CF_TRACK_KEY];
+  if (!tr) tr = { baseline: maxId, folders: [], lastId: 0 };
+  const folders = new Set(tr.folders);
+  const todo = [...new Set(subs.filter(x => x.v === 'OK' && x.id > tr.baseline).map(x => x.slug))]
+    .filter(sl => !folders.has(sl)).slice(0, CF_PER_COMMIT);
+  if (!todo.length && tr.lastId === maxId) return { ok: true, skipped: 'nothing new' };
+  const cf = await cfIndex();
+  const files = [];
+  for (const sl of todo) {
+    const sum = problemSummary(sl, subs);
+    let source = null;
+    try { source = sum.ok ? await fetchCfSource(sl, sum.ok.id) : null; } catch (e) { source = null; }
+    files.push(...cfProblemFiles(cf.bySlug[sl] || { slug: sl, title: sl }, sum, { source, ext: langExt(sum.ok?.l) }));
+    if (todo.length > 1) await new Promise(r => setTimeout(r, 1200));   // gentle on codeforces.com
+  }
+  todo.forEach(sl => folders.add(sl));
+  let curriculum = null;
+  try {
+    const ls = await curriculumInputs();
+    const state = curriculumState(ls.solves, planOpts((await getCoach())?.plan));
+    const core = state.units.filter(u => !u.drill);
+    curriculum = { done: core.filter(u => u.done).length, total: core.length,
+                   current: state.current.map(k => state.units.find(u => u.key === k)?.short || k) };
+  } catch (e) { curriculum = null; }
+  files.push({ path: 'codeforces/README.md', content: cfDashboard(subs, cf.bySlug, { curriculum, folders }) });
+  files.push({ path: 'README.md', content: await renderReadme() });
+  const message = todo.length === 1 ? `codeforces/${todo[0].replace(/^cf-/, '')}: solved`
+    : todo.length ? `codeforces: ${todo.length} solved` : 'codeforces: dashboard';
+  const r = await commitWithRetry({ token: settings.githubToken, repo: settings.githubRepo, message, files });
+  if (r.ok) {
+    await chrome.storage.local.set({ [CF_TRACK_KEY]: { baseline: tr.baseline, folders: [...folders], lastId: maxId } });
+    // more left from a burst of solves: the next batch
+    const left = subs.some(x => x.v === 'OK' && x.id > tr.baseline && !folders.has(x.slug));
+    if (left) setTimeout(() => cfTrack().catch(() => {}), 2000);
+  }
+  return r.ok ? { ok: true, committed: todo.length } : { ok: false, error: r.error };
 }
 
 async function getCfState() {
@@ -2470,6 +2542,7 @@ async function renderReadme() {
   const quantCards = Object.values(await getQuantIndex());
   const quantDue = quantCards.filter(c => (c.due ?? 0) <= now).length;
   const quantReviews = quantCards.reduce((s, c) => s + (c.reviews || 0), 0);
+  const cfSolvedN = Object.keys(cfSolved((await getCfSubs()).subs)).length;
 
   const all = Object.values(cards);
   const bySite = { leetcode: [], neetcode: [] };
@@ -2484,7 +2557,7 @@ async function renderReadme() {
     '',
     'Auto-generated by the [LeetCode Anki](https://github.com/) extension.',
     '',
-    `- **Total tracked:** ${all.length} (LeetCode ${bySite.leetcode.length} · NeetCode ${bySite.neetcode.length}) · Quant ${quantCards.length}`,
+    `- **Total tracked:** ${all.length} (LeetCode ${bySite.leetcode.length} · NeetCode ${bySite.neetcode.length}) · Quant ${quantCards.length}${cfSolvedN ? ` · Codeforces ${cfSolvedN} solved` : ''}`,
     `- **Total reviews:** ${stats.totalReviews ?? 0}${quantReviews ? ` (+${quantReviews} quant)` : ''}`,
     `- **Lapses:** ${stats.lapses ?? 0}`,
     `- **Reviewed today:** ${stats.byDay?.[today] ?? 0}`,
@@ -2495,6 +2568,7 @@ async function renderReadme() {
     `- [LeetCode](./leetcode/) — ${bySite.leetcode.length} tracked`,
     `- [NeetCode](./neetcode/) — ${bySite.neetcode.length} tracked`,
     `- [Quant Drills](./quant/) — ${quantCards.length} tracked · ${quantDue} due`,
+    ...(cfSolvedN ? [`- [Codeforces](./codeforces/) — ${cfSolvedN} solved`] : []),
     '',
     '## Last 30 days (all sites)',
     '',
