@@ -1340,13 +1340,27 @@ async function getToday({ swap = null } = {}) {
   let saved = (await chrome.storage.local.get(DAILY_KEY))[DAILY_KEY];
   const seed = [...`${day}:${swap || ''}`].reduce((h, ch) => (Math.imul(h, 31) + ch.charCodeAt(0)) | 0, 11);
   const rng = mulberry32(seed);
-  // remade when the day, its size, the path's start or the sites change
-  // (a set from before the Codeforces switch was made with both sites)
-  if (!saved || saved.day !== day || saved.n !== n || saved.since !== ls.since || (saved.cf ?? true) !== ls.cfOn) {
+  // remade when the day, the path's start or the sites change (a set from
+  // before the Codeforces switch was made with both sites)
+  if (!saved || saved.day !== day || saved.since !== ls.since || (saved.cf ?? true) !== ls.cfOn) {
     const review = await reviewPick(ls);
     let items = pickDaily({ state, pool: dailyPool(ls, []), pOf: (p) => predictItem(ls.st, p, now), review, n, rng });
     items = withCoachPicks(items, coach?.plan, ls, n, now);
     saved = { day, n, since: ls.since, cf: ls.cfOn, made: now, items, coachAt: coach?.plan?.at ?? null };
+  } else if (saved.n !== n) {
+    // − / + on Today: keep the set, and what you've done in it. Fewer drops
+    // unfinished problems from the end (never a solved one); more adds new
+    // ones, learn problems first.
+    const solvedNow = new Set(ls.attempts.filter(a => a.correct && a.ts >= saved.made - 60e3).map(a => a.slug));
+    const items = [...saved.items];
+    for (let i = items.length - 1; i >= 0 && items.length > n; i--) if (!solvedNow.has(items[i].slug)) items.splice(i, 1);
+    if (items.length < n) {
+      const have = new Set([...items.map(x => x.slug), ...(saved.swapped || [])]);
+      const more = pickDaily({ state, pool: dailyPool(ls, [...have]), pOf: (p) => predictItem(ls.st, p, now), review: null, n: 8, rng });
+      const order = { learn: 0, stretch: 1, review: 2 };
+      items.push(...more.sort((a, b) => order[a.slot] - order[b.slot]).slice(0, n - items.length));
+    }
+    saved = { ...saved, n, items };
   } else if (swap) {
     // swap one: same kind of slot, anything not already in the set
     const i = saved.items.findIndex(x => x.slug === swap);

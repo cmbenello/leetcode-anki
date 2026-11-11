@@ -218,9 +218,12 @@ export function mountGraph(root, { onUnit, onOpen } = {}) {
   try { seen = new Set(JSON.parse(localStorage.getItem(SEEN) || 'null') || []); } catch (e) { seen = null; }
 
   function size() {
-    // as big as the practice ring: the full width, most of the window's height
-    W = Math.min(stage.clientWidth || 1000, 1500);
-    H = Math.round(Math.min(Math.max(W * 0.6, 600), Math.max(620, innerHeight * 0.86), 1000));
+    // what's left of the window above Today (data.below: the room its list
+    // needs), so the day's problems are on screen without scrolling; wide
+    // rather than tall, but never flatter than 0.45
+    const top = stage.getBoundingClientRect().top + scrollY;
+    H = Math.round(Math.max(360, Math.min(innerHeight - top - (data?.below ?? 200), 1000)));
+    W = Math.round(Math.min(stage.clientWidth || 1000, 1500, H / 0.45));
     dpr = Math.min(2, devicePixelRatio || 1);
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
     canvas.style.width = `${W}px`; canvas.style.height = `${H}px`;
@@ -488,7 +491,7 @@ export function mountGraph(root, { onUnit, onOpen } = {}) {
 
   return {
     update(d) {
-      const sig = (x) => JSON.stringify([x.units.map(u => [u.key, u.n, u.done, u.open, (u.solved || []).length]), x.current]);
+      const sig = (x) => JSON.stringify([x.units.map(u => [u.key, u.n, u.done, u.open, (u.solved || []).length]), x.current, x.below]);
       const changed = !data || sig(d) !== sig(data);
       data = d;
       if (changed || !L) render(true);

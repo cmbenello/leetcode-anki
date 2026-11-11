@@ -391,6 +391,27 @@ test('streak: days in a row with the whole set done, the longest run, and a 16-w
   assert.equal(typeof r.weekSolved, 'number');
 });
 
+test('− / + on Today keep the set and what you\'ve done: fewer drops unfinished ones from the end, more adds', async () => {
+  freshStore();
+  const first = await send({ kind: 'getToday' });
+  assert.equal(first.items.length, 4);
+  const solved = first.items[3];                                // the last one, solved
+  store.cards ||= {};
+  store.cards[solved.slug] = { slug: solved.slug, title: solved.title, site: 'leetcode', reps: 1, lapses: 0, due: Date.now() + 864e5,
+    history: [{ t: Date.now(), q: 4, factors: { failsBeforeAc: 0 } }], submissions: [{ id: 'z1', t: Date.now(), status: 'Accepted' }] };
+  store.settings = { ...(store.settings || {}), dailyCount: 2 };
+  const fewer = await send({ kind: 'getToday' });
+  assert.equal(fewer.items.length, 2);
+  assert.ok(fewer.items.some(x => x.slug === solved.slug && x.done), 'the solved one stays');
+  assert.equal(fewer.items[0].slug, first.items[0].slug, 'unfinished ones go from the end');
+  store.settings.dailyCount = 5;
+  const more = await send({ kind: 'getToday' });
+  assert.equal(more.items.length, 5);
+  assert.deepEqual(more.items.slice(0, 2).map(x => x.slug), fewer.items.map(x => x.slug), 'the set is kept, new ones added after');
+  assert.equal(new Set(more.items.map(x => x.slug)).size, 5, 'no repeats');
+  assert.equal(more.done, 1);
+});
+
 test('unit picks are consistent: today\'s problem for the unit first, then the same list on every click', async () => {
   freshStore();
   const t = await send({ kind: 'getToday' });

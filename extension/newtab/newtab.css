@@ -444,6 +444,8 @@ button.ghost.danger:hover { color: var(--danger); border-color: var(--danger); }
 @media (max-width: 720px) { .ic-cols { grid-template-columns: 1fr; } .ic-stats { gap: 28px; } }
 .ic-h { margin: 0 0 10px; font-size: 12px; font-weight: 500; color: var(--ink-dim); letter-spacing: 0.02em; }
 .ic-h + ul { margin-bottom: 22px; }
+.ic-h-row { display: flex; align-items: baseline; }
+.ic-h-row .today-count { font-weight: 400; }
 .ic-sub { font-weight: 400; color: var(--ink-faint); margin-left: 6px; }
 .ic-now, .ic-today { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
 .ic-now li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }

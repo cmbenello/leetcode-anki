@@ -382,7 +382,7 @@ function paintToday(r) {
     $('#today-list').appendChild(li);
     return;
   }
-  $('#today-n').textContent = r.n;
+  for (const el of document.querySelectorAll('.today-n')) el.textContent = r.n;
   $('#today-sub').textContent = `${r.done} of ${r.items.length} done${r.streak ? ` · ${r.streak}-day streak` : ''}`;
   const ul = $('#today-list');
   ul.innerHTML = '';
@@ -392,7 +392,7 @@ function paintToday(r) {
     li.textContent = 'Nothing to pick from yet: the problem lists are still loading.';
     ul.appendChild(li);
   }
-  for (const it of r.items) ul.appendChild(todayRow(it));
+  for (const it of todoFirst(r.items)) ul.appendChild(todayRow(it));
   lastTree = { units: r.units, current: r.current.map(c => c.key), since: r.since,
                coachNeed: Object.fromEntries((r.coach?.need || []).map(x => [x.unit, x.why])) };
   renderIcpc(r);
@@ -450,7 +450,9 @@ function renderIcpc(r) {
   const byKey = Object.fromEntries(r.units.map(u => [u.key, u]));
   const current = r.current.map(c => c.key);
   mapData = { units: core, current, topics: r.topics, statusOf: (u) => unitStatus(u, byKey, current),
-              done: core.filter(u => u.done).length, total: core.length, week: r.weekSolved ?? 0 };
+              done: core.filter(u => u.done).length, total: core.length, week: r.weekSolved ?? 0,
+              // the room Today needs under the graph: its heading and a line per problem
+              below: 64 + 28 * Math.max(1, r.items.length) };
   if (icpcMode) icMap.update(mapData);
   $('#ic-streak').textContent = r.streak || 0;
   renderAccuracy(r.accuracy);
@@ -458,17 +460,15 @@ function renderIcpc(r) {
   const today = $('#ic-today');
   today.textContent = '';
   $('#ic-today-sub').textContent = r.items.length ? `${r.done} of ${r.items.length}` : '';
-  for (const it of r.items) {
+  // no difficulty: you go in blind, like an interview
+  for (const it of todoFirst(r.items)) {
     const li = document.createElement('li');
     li.className = it.done ? 'done' : '';
     const mark = document.createElement('span'); mark.className = 'ic-mark'; mark.textContent = it.done ? '✓' : '○';
     const a = document.createElement('a');
     a.href = it.site === 'leetcode' ? problemHref(it.url, null) : it.url;
     a.textContent = it.title;
-    const meta = document.createElement('span');
-    meta.className = 'ic-meta';
-    meta.textContent = it.site === 'codeforces' ? `${it.rating}` : (it.difficulty || '');
-    li.append(mark, a, meta);
+    li.append(mark, a);
     today.appendChild(li);
   }
   // the streak calendar: columns are weeks, rows Monday to Sunday
@@ -812,16 +812,7 @@ function todayRow(it) {
   site.className = 'today-site';
   site.textContent = it.site === 'codeforces' ? 'Codeforces' : 'LeetCode';
   meta.appendChild(site);
-  if (it.site === 'codeforces') {
-    const rt = document.createElement('span');
-    rt.textContent = it.rating;
-    meta.appendChild(rt);
-  } else if (it.difficulty) {
-    const d = document.createElement('span');
-    d.className = `diff ${it.difficulty}`;
-    d.textContent = it.difficulty;
-    meta.appendChild(d);
-  }
+  // no difficulty or rating: you go in blind, like an interview
   const why = document.createElement('span');
   why.className = 'today-why';
   why.textContent = it.coach ? `coach’s pick${it.unitLabel ? ` · ${it.unitLabel}` : ''}`
@@ -840,8 +831,11 @@ async function setDailyCount(delta) {
   await setSettings({ dailyCount: n });
   loadToday();
 }
-$('#today-less').addEventListener('click', () => setDailyCount(-1));
-$('#today-more').addEventListener('click', () => setDailyCount(1));
+// − / + on both Todays (the card and the Path view)
+for (const b of document.querySelectorAll('.today-less')) b.addEventListener('click', () => setDailyCount(-1));
+for (const b of document.querySelectorAll('.today-more')) b.addEventListener('click', () => setDailyCount(1));
+// what's left to do first; what you've finished drops to the bottom
+function todoFirst(items) { return [...items.filter(x => !x.done), ...items.filter(x => x.done)]; }
 
 async function loadDashboard() {
   const r = await send('getDueList');
