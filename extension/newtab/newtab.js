@@ -377,8 +377,109 @@ async function loadToday(swap = null) {
   for (const it of r.items) ul.appendChild(todayRow(it));
   lastTree = { units: r.units, current: r.current.map(c => c.key), since: r.since,
                coachNeed: Object.fromEntries((r.coach?.need || []).map(x => [x.unit, x.why])) };
-  renderCoach(r.coach, r.items);
-  if (icpcMode) renderSkillTree(lastTree.units, lastTree.current);
+  renderIcpc(r);
+  renderCoach(r.coach);
+  if (icpcMode && pathOpen) renderSkillTree(lastTree.units, lastTree.current);
+}
+
+// --------------------------------------------------------------- ICPC view ----
+// What you take in at a glance: units done, your streak, this week's solves;
+// the unit(s) you're on and today's problems; the streak calendar. The full
+// 53-unit tree is folded away behind "full path".
+let pathOpen = false;
+try { pathOpen = localStorage.getItem('lcanki.path') === 'open'; } catch (e) { /* storage blocked */ }
+function renderIcpc(r) {
+  const core = r.units.filter(u => !u.drill);
+  const doneN = core.filter(u => u.done).length;
+  $('#ic-units').textContent = doneN;
+  $('#ic-units-of').textContent = `of ${core.length} units`;
+  $('#ic-streak').textContent = r.streak || 0;
+  $('#ic-week').textContent = r.weekSolved ?? 0;
+  $('#ic-bar-fill').style.width = `${Math.round((doneN / Math.max(1, core.length)) * 100)}%`;
+  // now: the unit(s) you're on, with a bar
+  const now = $('#ic-now');
+  now.textContent = '';
+  const byKey = Object.fromEntries(r.units.map(u => [u.key, u]));
+  for (const c of r.current) {
+    const u = byKey[c.key];
+    if (!u) continue;
+    const li = document.createElement('li');
+    li.style.setProperty('--hue', TOPIC_HUE[u.topic] ?? 210);
+    const name = document.createElement('button');
+    name.type = 'button';
+    name.className = 'ic-unit';
+    name.textContent = u.short || u.label;
+    name.title = `${u.label}: click for problems to try`;
+    name.addEventListener('click', () => openNowPicks(u, li));
+    const need = u.need ?? 5;
+    const bar = progressBar(u, 'now');
+    bar.classList.add('ic-ubar');
+    const n = document.createElement('span'); n.className = 'ic-n'; n.textContent = `${Math.min(u.n, need)}/${need}`;
+    li.append(name, bar, n);
+    now.appendChild(li);
+  }
+  // today: the day's problems, ticked as you solve them
+  const today = $('#ic-today');
+  today.textContent = '';
+  $('#ic-today-sub').textContent = r.items.length ? `${r.done} of ${r.items.length}` : '';
+  for (const it of r.items) {
+    const li = document.createElement('li');
+    li.className = it.done ? 'done' : '';
+    const mark = document.createElement('span'); mark.className = 'ic-mark'; mark.textContent = it.done ? '✓' : '○';
+    const a = document.createElement('a');
+    a.href = it.site === 'leetcode' ? problemHref(it.url, null) : it.url;
+    a.textContent = it.title;
+    const meta = document.createElement('span');
+    meta.className = 'ic-meta';
+    meta.textContent = it.site === 'codeforces' ? `${it.rating}` : (it.difficulty || '');
+    li.append(mark, a, meta);
+    today.appendChild(li);
+  }
+  // the streak calendar: columns are weeks, rows Monday to Sunday
+  const cal = $('#ic-cal');
+  cal.textContent = '';
+  const first = new Date(`${r.history[0]?.day}T12:00`);
+  const pad = (first.getDay() + 6) % 7;                 // Monday-first
+  for (let i = 0; i < pad; i++) { const e = document.createElement('i'); e.className = 'c-pad'; cal.appendChild(e); }
+  for (const h of r.history) {
+    const e = document.createElement('i');
+    e.className = h.frac == null ? 'c-none' : h.frac >= 1 ? 'c-full' : h.frac > 0 ? 'c-part' : 'c-zero';
+    if (h.day === r.day) e.classList.add('c-today');
+    e.title = `${new Date(`${h.day}T12:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}: ${h.frac == null ? 'no set' : h.frac >= 1 ? 'all done' : `${Math.round(h.frac * 100)}% done`}`;
+    cal.appendChild(e);
+  }
+  $('#ic-longest').textContent = r.longest ? `longest ${r.longest} day${r.longest === 1 ? '' : 's'}` : '';
+}
+
+// click a unit you're on: a few problems to try in it, under its name
+async function openNowPicks(u, li) {
+  const open = li.querySelector('.ic-picks');
+  if (open) { open.remove(); return; }
+  const box = document.createElement('div');
+  box.className = 'ic-picks';
+  box.textContent = 'finding some…';
+  li.appendChild(box);
+  const r = await send('getUnitPicks', { unit: u.key, k: 3 });
+  box.textContent = '';
+  for (const x of (r?.ok ? r.recs : [])) {
+    const a = document.createElement('a');
+    a.href = x.site === 'leetcode' ? problemHref(x.url, null) : x.url;
+    a.textContent = x.title;
+    box.appendChild(a);
+  }
+  if (!box.children.length) box.textContent = 'nothing new to try here';
+}
+
+$('#ic-path-toggle').addEventListener('click', () => {
+  pathOpen = !pathOpen;
+  try { if (pathOpen) localStorage.setItem('lcanki.path', 'open'); else localStorage.removeItem('lcanki.path'); } catch (e) { /* fine */ }
+  applyPath();
+});
+function applyPath() {
+  $('#ic-path').hidden = !pathOpen;
+  $('#ic-path-toggle').setAttribute('aria-expanded', String(pathOpen));
+  $('#ic-path-toggle').textContent = pathOpen ? 'hide the full path' : 'full path ›';
+  if (pathOpen && icpcMode && lastTree) renderSkillTree(lastTree.units, lastTree.current);
 }
 
 // ---------------------------------------------------------------- coach ----
@@ -408,45 +509,16 @@ function linkify(el, text, links = {}) {
   }
 }
 
-function renderCoach(c, items = []) {
+function renderCoach(c) {
   $('#coach-off').hidden = !!c?.on || c?.enabled === false;
   $('#coach').hidden = !c?.on;
   if (!c?.on) {
-    $('#coach-off-text').textContent = c?.helper && !c.helper.ok
-      ? `The coach isn’t reachable (${c.helper.error}).`
-      : 'Want Claude to coach this through your Claude Code?';
+    $('#coach-off-text').textContent = c?.helper && !c.helper.ok ? 'The coach isn’t reachable.' : 'Want Claude to coach this?';
     return;
   }
-  $('#coach-when').textContent = c.busy ? 'thinking…' : c.error ? `couldn’t update: ${c.error}`
-    : c.at ? `updated ${fmtAgo(c.at)}${c.model ? ` · ${c.model}` : ''}` : 'no plan yet';
-  linkify($('#coach-note'), c.note || (c.at ? '' : 'The coach plans as soon as there’s something to go on, or ask it now.'), c.links);
-  // its picks for today, right here: click one to open it, ✓ once solved
-  const picks = $('#coach-picks');
-  picks.textContent = '';
-  for (const it of items.filter(x => x.coach)) {
-    const li = document.createElement('li');
-    li.className = it.done ? 'done' : '';
-    const mark = document.createElement('span'); mark.className = 'cp-mark'; mark.textContent = it.done ? '✓' : '○';
-    const a = document.createElement('a');
-    a.href = it.site === 'leetcode' ? problemHref(it.url, null) : it.url;
-    a.textContent = it.title;
-    const meta = document.createElement('span');
-    meta.className = 'cp-meta';
-    meta.textContent = it.site === 'codeforces' ? `Codeforces ${it.rating}` : `LeetCode ${it.difficulty || ''}`;
-    li.append(mark, a, meta);
-    picks.appendChild(li);
-  }
-  picks.hidden = !picks.children.length;
-  // weak spots: a few words each; what it saw is on hover
-  const ul = $('#coach-weak');
-  ul.textContent = '';
-  for (const w of c.weaknesses || []) {
-    const li = document.createElement('li');
-    li.textContent = w.area;
-    li.title = w.evidence;
-    ul.appendChild(li);
-  }
-  ul.hidden = !ul.children.length;
+  $('#coach-when').textContent = c.busy ? 'thinking…' : c.error ? 'couldn’t update' : c.at ? fmtAgo(c.at) : '';
+  $('#coach-when').title = c.error || '';
+  linkify($('#coach-note'), c.note || 'Ask for a plan once you’ve solved a few.', c.links);
 }
 $('#coach-ask').addEventListener('click', async () => {
   const btn = $('#coach-ask');
@@ -865,13 +937,13 @@ function setMode(icpc) {
 }
 function applyMode(animate = false) {
   const ring = $('#growth'), tree = $('#icpc-view');
-  if (icpcMode) tree.style.minHeight = `${Math.max(ring.offsetHeight, 420)}px`;   // the page doesn't jump
   ring.hidden = icpcMode;
   tree.hidden = !icpcMode;
   const shown = icpcMode ? tree : ring;
   if (animate) { shown.classList.remove('flip-in'); void shown.offsetWidth; shown.classList.add('flip-in'); }
-  if (icpcMode) { if (lastTree) renderSkillTree(lastTree.units, lastTree.current); }
-  else if (ringView) growth.update(ringView);   // it was sized while hidden
+  $('.today-card').hidden = icpcMode;          // the ICPC view shows today's problems itself
+  applyPath();
+  if (!icpcMode && ringView) growth.update(ringView);   // it was sized while hidden
   renderPills();
 }
 function paintHome(c) {

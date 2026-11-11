@@ -65,36 +65,52 @@
 
       <div id="growth" class="growth"></div>
       <div id="icpc-view" class="icpc-view" hidden>
-        <div class="icpc-head">
-          <span class="icpc-title">ICPC path</span>
-          <span id="tree-sub" class="sub"></span>
+        <div class="ic-stats">
+          <div class="ic-stat"><b id="ic-units">0</b><span id="ic-units-of">units done</span></div>
+          <div class="ic-stat"><b id="ic-streak">0</b><span>day streak</span></div>
+          <div class="ic-stat"><b id="ic-week">0</b><span>solved this week</span></div>
         </div>
-        <div id="icpc-overview" class="icpc-overview"></div>
-        <div id="coach" class="coach" hidden>
-          <div class="coach-head">
-            <span class="coach-title">Coach</span>
-            <span id="coach-when" class="sub"></span>
-            <button id="coach-ask" type="button" class="coach-ask">ask again</button>
+        <div class="ic-bar" title="Units done"><i id="ic-bar-fill"></i></div>
+
+        <div class="ic-cols">
+          <div class="ic-col">
+            <h3 class="ic-h">Now</h3>
+            <ul id="ic-now" class="ic-now"></ul>
+            <h3 class="ic-h">Today <span id="ic-today-sub" class="ic-sub"></span></h3>
+            <ul id="ic-today" class="ic-today"></ul>
           </div>
-          <p id="coach-note" class="coach-note"></p>
-          <ul id="coach-picks" class="coach-picks"></ul>
-          <ul id="coach-weak" class="coach-weak"></ul>
+          <div class="ic-col">
+            <h3 class="ic-h">Streak <span id="ic-longest" class="ic-sub"></span></h3>
+            <div id="ic-cal" class="ic-cal" aria-label="Days you finished your problems, last 16 weeks"></div>
+            <p class="ic-cal-key"><i class="c-none"></i>no set <i class="c-part"></i>some <i class="c-full"></i>all done</p>
+            <p id="coach" class="coach-line" hidden>
+              <span class="coach-tag">coach</span>
+              <span id="coach-note" class="coach-note"></span>
+              <button id="coach-ask" type="button" class="coach-ask">ask again</button>
+              <span id="coach-when" class="coach-when"></span>
+            </p>
+            <p id="coach-off" class="coach-off" hidden>
+              <span id="coach-off-text">Want Claude to coach this?</span>
+              <a href="#" id="coach-options">Set it up</a> (one command, no API key).
+            </p>
+          </div>
         </div>
-        <p id="coach-off" class="coach-off" hidden>
-          <span id="coach-off-text">Want Claude to coach this through your Claude Code?</span>
-          Set it up in <a href="#" id="coach-options">Options → ICPC coach</a> (one command, no API key)
-          and it will adjust the tree and today's problems as you go.
-        </p>
-        <div id="skill-tree" class="skill-tree"></div>
-        <p class="tree-legend">
-          <span class="st-node st-done"><i class="st-dot"></i>done</span>
-          <span class="st-node st-now"><i class="st-dot"></i>working on</span>
-          <span class="st-node st-open"><i class="st-dot"></i>open</span>
-          <span class="st-node st-next"><i class="st-dot"></i>opens next</span>
-          <span class="st-node st-locked"><i class="st-dot"></i>later</span>
-          <span class="st-node st-open st-drill" id="legend-drill" hidden><i class="st-dot"></i><span class="st-name">drill</span>&nbsp;from the coach</span>
-          <span class="tree-hint">· click one for a problem to try</span>
-        </p>
+
+        <button id="ic-path-toggle" type="button" class="ic-path-toggle" aria-expanded="false">full path ›</button>
+        <div id="ic-path" hidden>
+          <p id="tree-sub" class="ic-sub"></p>
+          <div id="icpc-overview" class="icpc-overview"></div>
+          <div id="skill-tree" class="skill-tree"></div>
+          <p class="tree-legend">
+            <span class="st-node st-done"><i class="st-dot"></i>done</span>
+            <span class="st-node st-now"><i class="st-dot"></i>working on</span>
+            <span class="st-node st-open"><i class="st-dot"></i>open</span>
+            <span class="st-node st-next"><i class="st-dot"></i>opens next</span>
+            <span class="st-node st-locked"><i class="st-dot"></i>later</span>
+            <span class="st-node st-open st-drill" id="legend-drill" hidden><i class="st-dot"></i><span class="st-name">drill</span>&nbsp;from the coach</span>
+            <span class="tree-hint">· click one for a problem to try</span>
+          </p>
+        </div>
       </div>
     </section>
 

@@ -1251,8 +1251,23 @@ async function getToday({ swap = null } = {}) {
     else if (k !== day) break;
     if (streak > 3650) break;
   }
+  // the streak calendar: how much of each day's set you did, last 16 weeks
+  const days = lastNDayKeys(16 * 7);
+  const history = days.map(k => ({ day: k, frac: log[k]?.n ? Math.min(1, log[k].done / log[k].n) : null }));
+  // longest run of consecutive days with the whole set done
+  const full = (k) => !!(log[k]?.n && log[k].done >= log[k].n);
+  const dayBefore = (k) => { const d = new Date(`${k}T12:00`); d.setDate(d.getDate() - 1); return dayKeyMs(d.getTime()); };
+  let longest = 0;
+  const runTo = {};
+  for (const k of Object.keys(log).sort()) {
+    runTo[k] = full(k) ? (runTo[dayBefore(k)] || 0) + 1 : 0;
+    longest = Math.max(longest, runTo[k]);
+  }
+  // problems solved (either site) in the last 7 days
+  const weekAgo = now - 7 * 864e5;
+  const weekSolved = new Set(ls.attempts.filter(a => a.correct && a.ts >= weekAgo).map(a => a.slug)).size;
   return {
-    ok: true, day, n, items, done, streak, since: ls.since,
+    ok: true, day, n, items, done, streak, longest: Math.max(longest, streak), history, weekSolved, since: ls.since,
     current: state.current.map(k => ({ key: k, label: state.units.find(u => u.key === k)?.label || k })),
     units: state.units.map(u => ({ key: u.key, label: u.label, short: u.short, topic: u.topic, band: u.band, after: u.after,
                                    n: u.n, top: u.top, need: u.need, done: u.done, open: u.open, last: u.last,

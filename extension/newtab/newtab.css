@@ -422,6 +422,57 @@ button.ghost.danger:hover { color: var(--danger); border-color: var(--danger); }
 .flip-in { animation: flip-in 280ms ease-out; }
 @keyframes flip-in { from { opacity: 0; transform: translateY(8px) scale(0.99); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .flip-in { animation: none; } }
+/* the ICPC view: the essentials at a glance */
+.icpc-view { padding: 6px 6px 18px; max-width: 980px; margin: 0 auto; }
+.ic-stats { display: flex; gap: 56px; align-items: flex-end; margin: 6px 0 12px; }
+.ic-stat { display: flex; flex-direction: column; gap: 2px; }
+.ic-stat b { font-size: 44px; font-weight: 300; line-height: 1; color: var(--heading); font-variant-numeric: tabular-nums; }
+.ic-stat span { font-size: 12px; color: var(--ink-faint); }
+.ic-bar { height: 4px; border-radius: 2px; background: rgba(255,255,255,0.07); overflow: hidden; margin-bottom: 26px; }
+.ic-bar i { display: block; height: 100%; background: var(--accent); border-radius: 2px; transition: width 600ms ease; }
+.ic-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; }
+@media (max-width: 720px) { .ic-cols { grid-template-columns: 1fr; } .ic-stats { gap: 28px; } }
+.ic-h { margin: 0 0 10px; font-size: 12px; font-weight: 500; color: var(--ink-dim); letter-spacing: 0.02em; }
+.ic-h + ul { margin-bottom: 22px; }
+.ic-sub { font-weight: 400; color: var(--ink-faint); margin-left: 6px; }
+.ic-now, .ic-today { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.ic-now li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ic-unit { all: unset; cursor: pointer; font-size: 14px; color: var(--heading); }
+.ic-unit:hover { text-decoration: underline; text-underline-offset: 3px; }
+.ic-ubar i { width: 14px; height: 5px; border-radius: 2px; }
+.ic-n { font-size: 11px; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.ic-picks { flex-basis: 100%; display: flex; flex-direction: column; gap: 4px; padding: 4px 0 2px 2px; font-size: 12.5px; color: var(--ink-faint); }
+.ic-picks a { color: var(--ink-dim); text-decoration: none; }
+.ic-picks a:hover { color: var(--heading); }
+.ic-today li { display: flex; align-items: baseline; gap: 9px; font-size: 13.5px; }
+.ic-today a { color: var(--ink); text-decoration: none; }
+.ic-today a:hover { color: var(--heading); }
+.ic-today li.done a { color: var(--ink-faint); text-decoration: line-through; text-decoration-color: rgba(255,255,255,0.2); }
+.ic-mark { width: 12px; color: var(--ink-faint); }
+.ic-today li.done .ic-mark { color: var(--easy); }
+.ic-meta { font-size: 11px; color: var(--ink-faint); }
+.ic-cal { display: grid; grid-template-rows: repeat(7, 12px); grid-auto-flow: column; grid-auto-columns: 12px; gap: 3px; }
+.ic-cal i { border-radius: 3px; }
+.ic-cal .c-pad { visibility: hidden; }
+.ic-cal .c-none { background: rgba(255,255,255,0.04); }
+.ic-cal .c-zero { background: rgba(255,255,255,0.08); }
+.ic-cal .c-part { background: color-mix(in srgb, var(--accent) 45%, transparent); }
+.ic-cal .c-full { background: var(--accent); }
+.ic-cal .c-today { outline: 1px solid var(--ink-dim); outline-offset: 1px; }
+.ic-cal-key { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; font-size: 11px; color: var(--ink-faint); }
+.ic-cal-key i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; margin-left: 6px; }
+.ic-cal-key i:first-child { margin-left: 0; }
+.ic-cal-key .c-none { background: rgba(255,255,255,0.04); }
+.ic-cal-key .c-part { background: color-mix(in srgb, var(--accent) 45%, transparent); }
+.ic-cal-key .c-full { background: var(--accent); }
+.coach-line { margin: 22px 0 0; font-size: 13px; line-height: 1.55; color: var(--ink); }
+.coach-tag { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-faint); margin-right: 6px; }
+.coach-line .coach-ask { all: unset; cursor: pointer; margin-left: 8px; font-size: 11.5px; color: var(--ink-faint); }
+.coach-line .coach-ask:hover { color: var(--heading); }
+.coach-when { font-size: 11px; color: var(--ink-faint); margin-left: 6px; }
+.ic-path-toggle { all: unset; cursor: pointer; display: block; margin: 30px 0 0; font-size: 12px; color: var(--ink-faint); }
+.ic-path-toggle:hover { color: var(--heading); }
+#ic-path { margin-top: 16px; }
 /* ICPC progress: every topic at a glance, and a bar on each unit */
 .icpc-overview { display: flex; flex-wrap: wrap; gap: 10px 22px; margin: 0 6px 18px; }
 .ov-topic { display: flex; flex-direction: column; gap: 5px; }

@@ -369,6 +369,24 @@ test('ICPC coach: through the claude CLI helper, the plan sets the focus, adds a
   }
 });
 
+test('streak: days in a row with the whole set done, the longest run, and a 16-week calendar', async () => {
+  freshStore();
+  const key = (back) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - back); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  // done 3 days running up to yesterday; earlier, a 5-day run broken by a half day
+  store.dailyLog = {};
+  for (const b of [1, 2, 3]) store.dailyLog[key(b)] = { n: 4, done: 4 };
+  store.dailyLog[key(4)] = { n: 4, done: 2 };
+  for (const b of [10, 11, 12, 13, 14]) store.dailyLog[key(b)] = { n: 4, done: 4 };
+  const r = await send({ kind: 'getToday' });
+  assert.equal(r.streak, 3, 'yesterday and the two days before; today isn\'t finished yet, which doesn\'t break it');
+  assert.equal(r.longest, 5);
+  assert.equal(r.history.length, 16 * 7);
+  assert.equal(r.history.at(-1).day, key(0));
+  assert.equal(r.history.find(h => h.day === key(4)).frac, 0.5);
+  assert.equal(r.history.find(h => h.day === key(30)).frac, null, 'no set that day');
+  assert.equal(typeof r.weekSolved, 'number');
+});
+
 test('★ star: set on a held solve, kept through Esc or a rating, shown on the graph', async () => {
   freshStore();
   await send({ kind: 'recordSubmission', slug: 'two-sum', title: 'Two Sum', url: URL_TS, status: 'Accepted', submissionId: '90', source: 'network' });
