@@ -374,6 +374,26 @@
 .lcanki-flash .lcanki-flash-word { display: block !important; }
 .lcanki-flash .lcanki-flash-word::after { content: attr(data-label); }
 
+/* A peek on this attempt: said under the title, with a way to clear it. */
+#lcanki-root .lcanki-panel.lcanki-bar { grid-template-areas: "title diff star close" "peek peek peek peek"; }
+#lcanki-root .lcanki-bar .lcanki-peek {
+  grid-area: peek; display: flex; align-items: center; gap: 10px; margin-top: 10px;
+  font: 13px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: rgba(206, 210, 217, 0.62);
+}
+#lcanki-root .lcanki-bar .lcanki-peek[hidden] { display: none; }
+#lcanki-root .lcanki-bar .lcanki-peek-undo {
+  margin-left: auto; padding: 4px 9px; cursor: pointer;
+  font: 500 12px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: rgba(236, 239, 244, 0.9);
+  background: rgba(206, 210, 217, 0.06); border: 1px solid rgba(206, 210, 217, 0.2); border-radius: 8px;
+}
+#lcanki-root .lcanki-bar .lcanki-peek-undo:hover { background: rgba(206, 210, 217, 0.14); }
+#lcanki-root .lcanki-bar .lcanki-peek-undo::after { content: " P"; opacity: 0.5; }
+#lcanki-root .lcanki-bar .lcanki-peek.cleared { color: rgba(206, 210, 217, 0.45); }
+/* the line can be wider than the top row: the spare width goes before the star, not into the pill */
+#lcanki-root .lcanki-panel.lcanki-bar:has(.lcanki-peek:not([hidden])) { grid-template-columns: auto auto 1fr auto; }
+#lcanki-root .lcanki-bar .lcanki-diff { justify-self: start; }
+#lcanki-root .lcanki-bar .lcanki-star { justify-self: end; }
+
 /* Drag it anywhere (the star and × keep their pointer). */
 #lcanki-root .lcanki-panel.lcanki-bar { cursor: grab; touch-action: none; }
 #lcanki-root .lcanki-panel.lcanki-bar.lcanki-dragging { cursor: grabbing; }

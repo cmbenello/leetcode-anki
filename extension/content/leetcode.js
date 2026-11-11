@@ -102,6 +102,8 @@
     if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
     if (e.repeat && (KEY_TO_Q[e.key] !== undefined || e.key === 's' || e.key === 'S')) { eat(e); return; }
     if (e.key === 's' || e.key === 'S') { eat(e); toggleStar(); return; }
+    // P clears a peek you didn't make (or puts it back), only while the card shows one
+    if ((e.key === 'p' || e.key === 'P') && root.querySelector('.lcanki-peek:not([hidden])')) { eat(e); if (!e.repeat) togglePeek(); return; }
     const q = KEY_TO_Q[e.key];
     if (q === undefined) return;
     eat(e);
@@ -575,6 +577,7 @@
     setTitle(currentTitle());
     showDifficulty(difficultyNow());
     root.classList.remove('lcanki-hidden');
+    showPeek();
     applyOffset();                      // wherever you last dragged it
     refreshFromState();
     // and its own lookup, so nothing else in refreshFromState can cost it
@@ -647,6 +650,7 @@
     return {
       peeked: !!attempt?.peeked,
       ...(attempt?.peekedBy ? { peekedBy: attempt.peekedBy } : {}),
+      ...(attempt?.peekCleared ? { peekCleared: true } : {}),   // you said you didn't look
       hints: attempt?.hints.size ?? 0,
       failsBeforeAc: attempt?.fails ?? 0,
       timeToAcMs: attempt?.acAtMs ?? null,
@@ -760,11 +764,13 @@
         <span class="lcanki-diff" hidden></span>
         <button class="lcanki-star" type="button" aria-pressed="false" title="Come back to this (S)" aria-label="Star: come back to this">☆</button>
         <button class="lcanki-close" title="Close: keep the solve, no review (Esc)" aria-label="Close">×</button>
+        <div class="lcanki-peek" hidden><span class="lcanki-peek-text"></span><button class="lcanki-peek-undo" type="button" title="P"></button></div>
       </div>
     `;
     document.body.appendChild(root);
     root.querySelector('.lcanki-close').addEventListener('click', dismissPanel);
     root.querySelector('.lcanki-star').addEventListener('click', toggleStar);
+    root.querySelector('.lcanki-peek-undo').addEventListener('click', togglePeek);
     wireDrag(root.querySelector('.lcanki-bar'));
   }
 
@@ -855,6 +861,31 @@
     showStar(want);
     const r = await send('setStar', { slug, starred: want });
     if (!r?.ok) showStar(!want);
+  }
+
+  // A peek (Editorial or Solutions opened before Accepted) makes the solve
+  // count as help. The card says so, and "Not true" (or P) clears it before
+  // you rate: it's set off by one click on a tab label, and a stray click
+  // shouldn't cost you the solve. A cleared one is stored as peeked: false,
+  // peekCleared: true, keeping peekedBy so a wrong trigger can be traced.
+  function showPeek() {
+    const row = root?.querySelector('.lcanki-peek');
+    if (!row) return;
+    row.hidden = !(attempt?.peeked || attempt?.peekCleared);
+    if (row.hidden) return;
+    const by = attempt.peekedBy || '';
+    const what = /editorial/i.test(by) ? 'the Editorial' : /video/i.test(by) ? 'the video solution' : 'Solutions';
+    row.classList.toggle('cleared', !attempt.peeked);
+    row.querySelector('.lcanki-peek-text').textContent = attempt.peeked
+      ? `Opened ${what} first, so this counts as help` : 'Counts as your own solve';
+    row.querySelector('.lcanki-peek-undo').textContent = attempt.peeked ? 'Not true' : 'Undo';
+    applyOffset();                      // a taller card must still fit where you left it
+  }
+  function togglePeek() {
+    if (!attempt || !(attempt.peeked || attempt.peekCleared)) return;
+    attempt.peekCleared = attempt.peeked;
+    attempt.peeked = !attempt.peeked;
+    showPeek();
   }
 
   function setTitle(s) {

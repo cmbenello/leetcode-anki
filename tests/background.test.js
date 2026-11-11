@@ -327,6 +327,17 @@ test('ICPC: the curriculum starts from scratch, so old solves tick nothing off; 
   assert.equal(sw.items[0].slot, r.items[0].slot);
 });
 
+test('a peek you cleared on the rating card ("Not true") is your own solve; one you left is help', async () => {
+  freshStore();
+  await acThenGrade({ peeked: true, peekedBy: 'clicked Solutions', hints: 0, failsBeforeAc: 0, startedAt: Date.now() - 10 * 60e3 });
+  assert.equal((await send({ kind: 'getAccuracy' })).week.solves, 0, 'peeked: not counted as a solve');
+  freshStore();
+  await acThenGrade({ peeked: false, peekedBy: 'clicked Solutions', peekCleared: true, hints: 0, failsBeforeAc: 0, startedAt: Date.now() - 10 * 60e3 });
+  const f = store.cards['two-sum'].history.at(-1).factors;
+  assert.deepEqual([f.peeked, f.peekCleared, f.peekedBy], [false, true, 'clicked Solutions'], 'what set it off is kept');
+  assert.deepEqual((await send({ kind: 'getAccuracy' })).week, { solves: 1, firstTry: 1, rate: 1 });
+});
+
 test('coach: an Accepted after a peek reaches it as solved, with the peek noted (not given up)', async () => {
   freshStore();
   const now = Date.now();
