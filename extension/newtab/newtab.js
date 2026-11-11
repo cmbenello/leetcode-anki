@@ -344,6 +344,7 @@ function renderList(sel, items, emptyMsg) {
 }
 
 async function load() {
+  paintCachedToday();                  // the ICPC view and Today, from last time, at once
   applyMode();                         // the ring or the ICPC tree, as you left it
   safely('Goal view', loadGoals);      // independent of everything below
   safely('Dashboard', loadDashboard);
@@ -355,8 +356,23 @@ async function load() {
 // a review that clears a Due-now area. Made once a day; ✓ when solved.
 const SLOT_WORD = { learn: 'learn', stretch: 'stretch', review: 'review' };
 try { localStorage.removeItem('lcanki.icpc'); } catch (e) { /* the old ICPC ring's cache */ }
+// The last answer is kept in localStorage and drawn the moment a tab opens,
+// like the practice ring's: the background is busy with everything else then,
+// and the ICPC view shouldn't wait its turn. The fresh answer replaces it
+// (the graph only redraws if something changed).
+const TODAY_CACHE = 'lcanki.today';
 async function loadToday(swap = null) {
   const r = await send('getToday', swap ? { swap } : {});
+  if (r?.ok) { try { localStorage.setItem(TODAY_CACHE, JSON.stringify(r)); } catch (e) { /* full or blocked */ } }
+  paintToday(r);
+}
+function paintCachedToday() {
+  try {
+    const c = JSON.parse(localStorage.getItem(TODAY_CACHE) || 'null');
+    if (c?.ok) paintToday(c);
+  } catch (e) { /* no copy yet */ }
+}
+function paintToday(r) {
   if (!r?.ok) {
     $('#today-list').innerHTML = '';
     const li = document.createElement('li');

@@ -459,7 +459,7 @@ export function mountGraph(root, { onUnit, onOpen } = {}) {
     for (const x of recs) {
       const a = document.createElement('a');
       a.href = x.href || x.url;
-      a.textContent = x.title;
+      a.textContent = x.today ? `${x.title} · today` : x.title;
       a.addEventListener('click', (ev) => { if (onOpen) { ev.preventDefault(); onOpen(x); } });
       body.appendChild(a);
     }

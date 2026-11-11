@@ -1032,10 +1032,31 @@ function ensureCatalog({ force = false } = {}) {
 }
 
 /** Everything the model needs, built from local data. */
+// Built once and reused while nothing it depends on has changed: opening a
+// tab asks for it from several places at once (the ring's strength, Next up,
+// Today, the coach), and replaying every attempt each time is what made the
+// ICPC view slow to appear. The fingerprint is cheap to read; a grade, a new
+// submission, a sync or a catalog refresh changes it.
+let lsMemo = null;                         // { fp, value }
 async function learnerState({ keep = null } = {}) {
   await haveCatalog();
   const cat = await catalogIndex();
-  const [cards, metaAll] = [await getCards(), metaWithCatalog(await getAllMeta(), cat)];
+  const [cards, rawMeta] = [await getCards(), await getAllMeta()];
+  const cf = await cfIndex();
+  const cfSubs = (await getCfSubs()).subs;
+  if (!keep) {
+    let h = 0, sub = 0;
+    for (const c of Object.values(cards)) { h += (c.history?.length || 0); sub += (c.submissions?.length || 0); }
+    const fp = `${Object.keys(cards).length}:${h}:${sub}:${Object.keys(rawMeta).length}:${cfSubs.length}:${cfSubs.at(-1)?.id ?? ''}:${cat.at}:${cf.at}`;
+    if (lsMemo?.fp === fp) return lsMemo.value;
+    const value = buildLearnerState(cards, rawMeta, cat, cf, cfSubs, null);
+    lsMemo = { fp, value };
+    return value;
+  }
+  return buildLearnerState(cards, rawMeta, cat, cf, cfSubs, keep);
+}
+function buildLearnerState(cards, rawMeta, cat, cf, cfSubs, keep) {
+  const metaAll = metaWithCatalog(rawMeta, cat);
   const known = {};
   for (const [slug, m] of Object.entries(metaAll)) {
     if (m.fromCatalog && !cards[slug]) continue;     // only problems you've touched
@@ -1044,11 +1065,10 @@ async function learnerState({ keep = null } = {}) {
       acRate: m.acRate ?? cat.bySlug[slug]?.acRate ?? null, tags: tagSlugs(m), similar: m.similar || [],
     };
   }
-  const cf = await cfIndex();
   const items = { ...cf.bySlug, ...cat.bySlug, ...known };
   // Codeforces practice is evidence too: its ratings are the items' prior
   // difficulty and its tags map onto the same concepts (lib/codeforces.js).
-  const all = [...cardsToAttempts(cards, metaAll), ...cfAttempts((await getCfSubs()).subs, cf.bySlug)].sort((a, b) => a.ts - b.ts);
+  const all = [...cardsToAttempts(cards, metaAll), ...cfAttempts(cfSubs, cf.bySlug)].sort((a, b) => a.ts - b.ts);
   const attempts = keep ? all.filter(keep) : all;
   return { st: replay(attempts, items), attempts, known, cards, metaAll, cat, cf };
 }
@@ -1379,12 +1399,11 @@ async function runCoach(force) {
   if (!helper || (!helper.ok && (force || Date.now() - helper.at > 3600e3))) helper = await pingHelper();
   if (!helper.ok) return { ok: false, error: helper.error, helper: false };
   const prev = await getCoach();
-  const ls = await curriculumInputs();
   const now = Date.now();
-  if (!force && prev) {
-    if (now - (prev.tried || 0) < COACH_MIN_GAP_MS) return { ok: true, skipped: 'too soon' };
-    if (prev.plan && prev.attemptsSeen === ls.attempts.length) return { ok: true, skipped: 'nothing new' };
-  }
+  // the cheap check first: most calls (every tab) stop here without building anything
+  if (!force && prev && now - (prev.tried || 0) < COACH_MIN_GAP_MS) return { ok: true, skipped: 'too soon' };
+  const ls = await curriculumInputs();
+  if (!force && prev?.plan && prev.attemptsSeen === ls.attempts.length) return { ok: true, skipped: 'nothing new' };
   await chrome.storage.local.set({ [COACH_KEY]: { ...(prev || {}), tried: now } });   // one try per gap, even if it fails
   const plan = prev?.plan || null;
   const state = curriculumState(ls.solves, planOpts(plan));
@@ -1446,19 +1465,37 @@ async function coachSummary(coach) {
            busy: coachCalling };
 }
 
-// A few problems to try in one unit, aimed at a ~65% chance (clicking a unit on the skill tree).
-async function getUnitPicks(key, k = 5) {
+// A few problems to try in one unit (clicking it on the graph). Consistent:
+// today's problem for that unit comes first, then a list made once per day
+// (aimed at a ~65% chance, ties broken by id) that only changes as you
+// solve what's on it. It used to re-rank on every click, so the "next"
+// implementation problem jumped around and didn't match Today.
+const UNIT_PICKS_KEY = 'unitPicks';     // { day, byUnit: { [unit]: [slugs] } }
+async function getUnitPicks(key, k = 3) {
   const unit = UNIT_BY_KEY[key];
   if (!unit) return { ok: false, error: 'no such unit' };
   const ls = await curriculumInputs();
-  const now = Date.now();
-  const recs = dailyPool(ls, [])
-    .filter(p => inUnit(unit, p))
-    .map(p => ({ ...p, p: predictItem(ls.st, p, now) }))
-    .sort((a, b) => Math.abs(a.p - LEARN_P) - Math.abs(b.p - LEARN_P))
-    .slice(0, k)
-    .map(p => ({ slug: p.slug, title: p.title, url: p.url, p: p.p, site: p.site,
-                 difficulty: p.site === 'codeforces' ? `Codeforces ${p.rating}` : `LeetCode ${p.difficulty}` }));
+  const day = todayKey(), now = Date.now();
+  const tried = new Set([...ls.attempts.map(a => a.slug), ...Object.keys(ls.cards)]);
+  const daily = (await chrome.storage.local.get(DAILY_KEY))[DAILY_KEY];
+  const todays = daily?.day === day ? daily.items.filter(x => x.unit === key && !tried.has(x.slug)).map(x => x.slug) : [];
+  let store = (await chrome.storage.local.get(UNIT_PICKS_KEY))[UNIT_PICKS_KEY];
+  if (!store || store.day !== day) store = { day, byUnit: {} };
+  let kept = (store.byUnit[key] || []).filter(sl => !tried.has(sl) && !todays.includes(sl));
+  if (todays.length + kept.length < k) {
+    const ranked = dailyPool(ls, [...todays, ...kept])
+      .filter(p => inUnit(unit, p))
+      .map(p => ({ slug: p.slug, gap: Math.abs(predictItem(ls.st, p, now) - LEARN_P) }))
+      .sort((a, b) => a.gap - b.gap || (a.slug < b.slug ? -1 : 1));
+    for (const r of ranked) { if (todays.length + kept.length >= k) break; kept.push(r.slug); }
+    store.byUnit[key] = kept;
+    await chrome.storage.local.set({ [UNIT_PICKS_KEY]: store });
+  }
+  const recs = [...todays.map(sl => [sl, true]), ...kept.map(sl => [sl, false])].slice(0, k).map(([sl, today]) => {
+    const p = curriculumItem(sl, ls.cat, ls.cf);
+    return p && { slug: sl, title: p.title, url: p.url, p: predictItem(ls.st, p, now), site: p.site, today,
+                  difficulty: p.site === 'codeforces' ? `Codeforces ${p.rating}` : `LeetCode ${p.difficulty}` };
+  }).filter(Boolean);
   return { ok: true, unit: { key, label: unit.label }, recs };
 }
 

@@ -387,6 +387,19 @@ test('streak: days in a row with the whole set done, the longest run, and a 16-w
   assert.equal(typeof r.weekSolved, 'number');
 });
 
+test('unit picks are consistent: today\'s problem for the unit first, then the same list on every click', async () => {
+  freshStore();
+  const t = await send({ kind: 'getToday' });
+  const learn = t.items.find(x => x.slot === 'learn' && x.unit);
+  assert.ok(learn, 'a learn problem with a unit');
+  const a = await send({ kind: 'getUnitPicks', unit: learn.unit, k: 3 });
+  const b = await send({ kind: 'getUnitPicks', unit: learn.unit, k: 3 });
+  assert.equal(a.recs[0].slug, learn.slug, 'today\'s problem leads');
+  assert.equal(a.recs[0].today, true);
+  assert.deepEqual(b.recs.map(x => x.slug), a.recs.map(x => x.slug), 'same list again');
+  assert.equal(new Set(a.recs.map(x => x.slug)).size, a.recs.length, 'no repeats');
+});
+
 test('★ star: set on a held solve, kept through Esc or a rating, shown on the graph', async () => {
   freshStore();
   await send({ kind: 'recordSubmission', slug: 'two-sum', title: 'Two Sum', url: URL_TS, status: 'Accepted', submissionId: '90', source: 'network' });
