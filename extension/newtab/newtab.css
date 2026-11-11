@@ -473,6 +473,23 @@ button.ghost.danger:hover { color: var(--danger); border-color: var(--danger); }
 .ic-path-toggle { all: unset; cursor: pointer; display: block; margin: 30px 0 0; font-size: 12px; color: var(--ink-faint); }
 .ic-path-toggle:hover { color: var(--heading); }
 #ic-path { margin-top: 16px; }
+/* the ICPC map */
+.icpc-map { width: 100%; margin: 0 0 22px; }
+.map-stage { position: relative; width: 100%; display: flex; justify-content: center; }
+.map-canvas { display: block; }
+.map-hub { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; pointer-events: none; text-align: center; }
+.map-hub b { font-size: 46px; font-weight: 300; line-height: 1; color: var(--heading); font-variant-numeric: tabular-nums; }
+.map-total { font-size: 12px; color: var(--ink-dim); margin-top: 2px; }
+.map-week { font-size: 11px; color: var(--ink-faint); margin-top: 3px; }
+.map-tip, .map-picks { position: absolute; z-index: 3; padding: 8px 10px; border-radius: 8px; background: var(--bg, #17181b);
+  border: 1px solid var(--edge); font-size: 12px; color: var(--ink-dim); line-height: 1.5; box-shadow: 0 6px 24px rgba(0,0,0,0.35); max-width: 260px; }
+.map-tip b { color: var(--heading); font-weight: 500; }
+.map-tip { pointer-events: none; }
+.map-tip-dim { color: var(--ink-faint); }
+.map-picks { display: flex; flex-direction: column; gap: 3px; min-width: 200px; }
+.map-picks a { display: block; color: var(--ink); text-decoration: none; }
+.map-picks a:hover { color: var(--heading); }
+.ic-streak-n { font-size: 15px; color: var(--heading); font-variant-numeric: tabular-nums; }
 /* ICPC progress: every topic at a glance, and a bar on each unit */
 .icpc-overview { display: flex; flex-wrap: wrap; gap: 10px 22px; margin: 0 6px 18px; }
 .ov-topic { display: flex; flex-direction: column; gap: 5px; }

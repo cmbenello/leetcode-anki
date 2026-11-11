@@ -2,6 +2,7 @@ import { getCards, getSettings, setSettings } from '../lib/storage.js';
 import { dayKey, dayKeyMs, computeStreak } from '../lib/dates.js';
 import { mountGrowth } from './growth.js';
 import { skillTree, unitStatus, ICPC_TOPICS } from '../lib/curriculum.js';
+import { mountMap } from './map.js';
 
 // Where problem links go: LeetCode, or NeetCode's page when one exists.
 let openOn = 'leetcode';
@@ -388,36 +389,24 @@ async function loadToday(swap = null) {
 // 53-unit tree is folded away behind "full path".
 let pathOpen = false;
 try { pathOpen = localStorage.getItem('lcanki.path') === 'open'; } catch (e) { /* storage blocked */ }
+// the map of the curriculum (newtab/map.js): drawn only while it's on
+// screen, so its grow-in animation is something you actually see
+const icMap = mountMap($('#icpc-map'), {
+  onUnit: async (unit) => {
+    const r = await send('getUnitPicks', { unit, k: 3 });
+    return r?.ok ? r.recs.map(x => ({ ...x, href: x.site === 'leetcode' ? problemHref(x.url, null) : x.url })) : [];
+  },
+  onOpen: (rec) => { location.href = rec.href || rec.url; },
+});
+let mapData = null;
 function renderIcpc(r) {
   const core = r.units.filter(u => !u.drill);
-  const doneN = core.filter(u => u.done).length;
-  $('#ic-units').textContent = doneN;
-  $('#ic-units-of').textContent = `of ${core.length} units`;
-  $('#ic-streak').textContent = r.streak || 0;
-  $('#ic-week').textContent = r.weekSolved ?? 0;
-  $('#ic-bar-fill').style.width = `${Math.round((doneN / Math.max(1, core.length)) * 100)}%`;
-  // now: the unit(s) you're on, with a bar
-  const now = $('#ic-now');
-  now.textContent = '';
   const byKey = Object.fromEntries(r.units.map(u => [u.key, u]));
-  for (const c of r.current) {
-    const u = byKey[c.key];
-    if (!u) continue;
-    const li = document.createElement('li');
-    li.style.setProperty('--hue', TOPIC_HUE[u.topic] ?? 210);
-    const name = document.createElement('button');
-    name.type = 'button';
-    name.className = 'ic-unit';
-    name.textContent = u.short || u.label;
-    name.title = `${u.label}: click for problems to try`;
-    name.addEventListener('click', () => openNowPicks(u, li));
-    const need = u.need ?? 5;
-    const bar = progressBar(u, 'now');
-    bar.classList.add('ic-ubar');
-    const n = document.createElement('span'); n.className = 'ic-n'; n.textContent = `${Math.min(u.n, need)}/${need}`;
-    li.append(name, bar, n);
-    now.appendChild(li);
-  }
+  const current = r.current.map(c => c.key);
+  mapData = { units: core, current, topics: r.topics, statusOf: (u) => unitStatus(u, byKey, current),
+              done: core.filter(u => u.done).length, total: core.length, week: r.weekSolved ?? 0 };
+  if (icpcMode) icMap.update(mapData);
+  $('#ic-streak').textContent = r.streak || 0;
   // today: the day's problems, ticked as you solve them
   const today = $('#ic-today');
   today.textContent = '';
@@ -449,25 +438,6 @@ function renderIcpc(r) {
     cal.appendChild(e);
   }
   $('#ic-longest').textContent = r.longest ? `longest ${r.longest} day${r.longest === 1 ? '' : 's'}` : '';
-}
-
-// click a unit you're on: a few problems to try in it, under its name
-async function openNowPicks(u, li) {
-  const open = li.querySelector('.ic-picks');
-  if (open) { open.remove(); return; }
-  const box = document.createElement('div');
-  box.className = 'ic-picks';
-  box.textContent = 'finding some…';
-  li.appendChild(box);
-  const r = await send('getUnitPicks', { unit: u.key, k: 3 });
-  box.textContent = '';
-  for (const x of (r?.ok ? r.recs : [])) {
-    const a = document.createElement('a');
-    a.href = x.site === 'leetcode' ? problemHref(x.url, null) : x.url;
-    a.textContent = x.title;
-    box.appendChild(a);
-  }
-  if (!box.children.length) box.textContent = 'nothing new to try here';
 }
 
 $('#ic-path-toggle').addEventListener('click', () => {
@@ -942,6 +912,7 @@ function applyMode(animate = false) {
   const shown = icpcMode ? tree : ring;
   if (animate) { shown.classList.remove('flip-in'); void shown.offsetWidth; shown.classList.add('flip-in'); }
   $('.today-card').hidden = icpcMode;          // the ICPC view shows today's problems itself
+  if (icpcMode && mapData) icMap.update(mapData);
   applyPath();
   if (!icpcMode && ringView) growth.update(ringView);   // it was sized while hidden
   renderPills();

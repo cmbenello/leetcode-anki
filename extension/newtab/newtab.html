@@ -65,36 +65,29 @@
 
       <div id="growth" class="growth"></div>
       <div id="icpc-view" class="icpc-view" hidden>
-        <div class="ic-stats">
-          <div class="ic-stat"><b id="ic-units">0</b><span id="ic-units-of">units done</span></div>
-          <div class="ic-stat"><b id="ic-streak">0</b><span>day streak</span></div>
-          <div class="ic-stat"><b id="ic-week">0</b><span>solved this week</span></div>
-        </div>
-        <div class="ic-bar" title="Units done"><i id="ic-bar-fill"></i></div>
+        <div id="icpc-map" class="icpc-map"></div>
 
         <div class="ic-cols">
           <div class="ic-col">
-            <h3 class="ic-h">Now</h3>
-            <ul id="ic-now" class="ic-now"></ul>
             <h3 class="ic-h">Today <span id="ic-today-sub" class="ic-sub"></span></h3>
             <ul id="ic-today" class="ic-today"></ul>
           </div>
           <div class="ic-col">
-            <h3 class="ic-h">Streak <span id="ic-longest" class="ic-sub"></span></h3>
+            <h3 class="ic-h"><span id="ic-streak" class="ic-streak-n">0</span> day streak <span id="ic-longest" class="ic-sub"></span></h3>
             <div id="ic-cal" class="ic-cal" aria-label="Days you finished your problems, last 16 weeks"></div>
             <p class="ic-cal-key"><i class="c-none"></i>no set <i class="c-part"></i>some <i class="c-full"></i>all done</p>
-            <p id="coach" class="coach-line" hidden>
-              <span class="coach-tag">coach</span>
-              <span id="coach-note" class="coach-note"></span>
-              <button id="coach-ask" type="button" class="coach-ask">ask again</button>
-              <span id="coach-when" class="coach-when"></span>
-            </p>
-            <p id="coach-off" class="coach-off" hidden>
-              <span id="coach-off-text">Want Claude to coach this?</span>
-              <a href="#" id="coach-options">Set it up</a> (one command, no API key).
-            </p>
           </div>
         </div>
+        <p id="coach" class="coach-line" hidden>
+          <span class="coach-tag">coach</span>
+          <span id="coach-note" class="coach-note"></span>
+          <button id="coach-ask" type="button" class="coach-ask">ask again</button>
+          <span id="coach-when" class="coach-when"></span>
+        </p>
+        <p id="coach-off" class="coach-off" hidden>
+          <span id="coach-off-text">Want Claude to coach this?</span>
+          <a href="#" id="coach-options">Set it up</a> (one command, no API key).
+        </p>
 
         <button id="ic-path-toggle" type="button" class="ic-path-toggle" aria-expanded="false">full path ›</button>
         <div id="ic-path" hidden>
