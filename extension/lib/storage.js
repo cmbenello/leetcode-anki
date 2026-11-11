@@ -38,6 +38,8 @@ const DEFAULT_SETTINGS = {
   openOn: 'leetcode',
   // Codeforces handle: your submissions feed the model and the ICPC curriculum
   cfHandle: '',
+  // what the "template" button on a Codeforces problem copies: 'cpp' | 'python'
+  cfTemplate: 'cpp',
   // how many problems in the daily set (2–8)
   dailyCount: 4,
   // the ICPC curriculum counts solves from this day on (ms; set the first time it's shown)

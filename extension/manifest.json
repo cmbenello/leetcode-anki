@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "LeetCode Anki",
-  "version": "0.26.0",
+  "version": "0.27.0",
   "description": "Spaced repetition for LeetCode + NeetCode with auto-commits to a GitHub progress repo.",
   "permissions": [
     "storage",
@@ -91,6 +91,18 @@
         "content/neetcode-sync.js"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://codeforces.com/*"
+      ],
+      "js": [
+        "content/codeforces.js"
+      ],
+      "css": [
+        "content/codeforces.css"
+      ],
+      "run_at": "document_idle"
     }
   ],
   "web_accessible_resources": [
@@ -103,6 +115,14 @@
         "https://*.leetcode.com/*",
         "https://neetcode.io/*",
         "https://*.neetcode.io/*"
+      ]
+    },
+    {
+      "resources": [
+        "lib/cf-template.js"
+      ],
+      "matches": [
+        "https://codeforces.com/*"
       ]
     }
   ],

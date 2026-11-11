@@ -237,6 +237,11 @@ async function refreshCf() {
 (async () => {
   const st = await getSettings();
   $('#cf-handle').value = st.cfHandle || '';
+  $('#cf-template').value = st.cfTemplate === 'python' ? 'python' : 'cpp';
+  $('#cf-template').addEventListener('change', async () => {
+    await setSettings({ cfTemplate: $('#cf-template').value });
+    setStatus($('#status'), 'saved.', 'ok');
+  });
   const ymd = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   if (Number.isFinite(st.icpcSince)) $('#icpc-since').value = ymd(st.icpcSince);
   $('#icpc-since').addEventListener('change', async () => {

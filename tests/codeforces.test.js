@@ -46,6 +46,17 @@ test('one attempt per problem per sitting: wrong tries before OK are fails, comp
   assert.deepEqual(cfSolved(subs), { 'cf-1000-A': 1600e3, 'cf-1000-B': (2000 + 5 * 3600) * 1000 });
 });
 
+test('the rating card on Codeforces: felt difficulty and time-on-problem reach the model', () => {
+  const subs = compactSubs([sub(1, 1000, 'A', 'WRONG_ANSWER'), sub(2, 1600, 'A', 'OK'), sub(3, 9000, 'B', 'OK')]);
+  const bySlug = parseSnapshot(snapshotFromApi(API)).reduce((m, r) => ({ ...m, [r.slug]: r }), {});
+  const at = cfAttempts(subs, bySlug, { 2: { slug: 'cf-1000-A', seconds: 1500, perceived: 4 } });
+  assert.equal(at[0].perceived, 4);
+  assert.equal(at[0].seconds, 1500, 'from opening the problem, not from the first submission');
+  assert.ok(at[0].score < 1, 'a hard-felt solve is partial credit');
+  assert.equal(at[1].perceived, null, 'not rated: full credit');
+  assert.equal(at[1].score, 1);
+});
+
 test('merging submissions dedupes by id and keeps time order', () => {
   const a = compactSubs([sub(1, 10, 'A', 'OK'), sub(2, 20, 'B', 'OK')]);
   const b = compactSubs([sub(2, 20, 'B', 'OK'), sub(3, 5, 'A', 'WRONG_ANSWER')]);

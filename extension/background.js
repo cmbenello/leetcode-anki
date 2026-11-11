@@ -23,7 +23,7 @@ import { topicStrength, cleanScore } from './lib/strength.js';
 import { curriculumState, pickDaily, lcRating, inUnit, UNIT_BY_KEY, ICPC_TOPICS, LEARN_P } from './lib/curriculum.js';
 import { coachInput, validatePlan, coachMessage, helperError, coachModelOf, COACH_HOST, COACH_MIN_GAP_MS } from './lib/coach.js';
 import { solvesFrom, settleCoverage, dueFamilies, RANK, COVER_MIN } from './lib/sisters.js';
-import { parseSnapshot, compactSubs, mergeSubs, cfAttempts, cfSolved, fetchCfCatalog, fetchCfStatus, drillCfId, isCf, cfUrl } from './lib/codeforces.js';
+import { parseSnapshot, compactSubs, mergeSubs, cfAttempts, cfSolved, fetchCfCatalog, fetchCfStatus, drillCfId, isCf, cfUrl, cfSlug } from './lib/codeforces.js';
 import { problemSummary, problemFiles as cfProblemFiles, dashboard as cfDashboard, langExt, submissionUrl, parseSubmissionSource } from './lib/cf-tracker.js';
 
 const LANG_EXT = {
@@ -123,6 +123,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         case 'getToday': {
           sendResponse(await getToday({ swap: msg.swap || null }));
+          break;
+        }
+        case 'cfSubmitted': {
+          watchCf({ tabId: sender?.tab?.id, slug: msg.slug || null, since: Number(msg.at) || Date.now() }).catch((e) => console.warn('[lcanki] codeforces watch', e));
+          sendResponse({ ok: true, watching: true });
+          break;
+        }
+        case 'cfGrade': {
+          sendResponse(await cfGrade(msg));
           break;
         }
         case 'cfTrack': {
@@ -1049,18 +1058,20 @@ async function learnerState({ keep = null } = {}) {
   const [cards, rawMeta] = [await getCards(), await getAllMeta()];
   const cf = await cfIndex();
   const cfSubs = (await getCfSubs()).subs;
+  const cfGrades = await getCfGrades();
   if (!keep) {
     let h = 0, sub = 0;
     for (const c of Object.values(cards)) { h += (c.history?.length || 0); sub += (c.submissions?.length || 0); }
-    const fp = `${Object.keys(cards).length}:${h}:${sub}:${Object.keys(rawMeta).length}:${cfSubs.length}:${cfSubs.at(-1)?.id ?? ''}:${cat.at}:${cf.at}`;
+    const g = Object.values(cfGrades);
+    const fp = `${Object.keys(cards).length}:${h}:${sub}:${Object.keys(rawMeta).length}:${cfSubs.length}:${cfSubs.at(-1)?.id ?? ''}:${cat.at}:${cf.at}:${g.length}:${g.reduce((n, x) => n + (x.perceived || 0), 0)}`;
     if (lsMemo?.fp === fp) return lsMemo.value;
-    const value = buildLearnerState(cards, rawMeta, cat, cf, cfSubs, null);
+    const value = buildLearnerState(cards, rawMeta, cat, cf, cfSubs, null, cfGrades);
     lsMemo = { fp, value };
     return value;
   }
-  return buildLearnerState(cards, rawMeta, cat, cf, cfSubs, keep);
+  return buildLearnerState(cards, rawMeta, cat, cf, cfSubs, keep, cfGrades);
 }
-function buildLearnerState(cards, rawMeta, cat, cf, cfSubs, keep) {
+function buildLearnerState(cards, rawMeta, cat, cf, cfSubs, keep, cfGrades = {}) {
   const metaAll = metaWithCatalog(rawMeta, cat);
   const known = {};
   for (const [slug, m] of Object.entries(metaAll)) {
@@ -1073,7 +1084,7 @@ function buildLearnerState(cards, rawMeta, cat, cf, cfSubs, keep) {
   const items = { ...cf.bySlug, ...cat.bySlug, ...known };
   // Codeforces practice is evidence too: its ratings are the items' prior
   // difficulty and its tags map onto the same concepts (lib/codeforces.js).
-  const all = [...cardsToAttempts(cards, metaAll), ...cfAttempts(cfSubs, cf.bySlug)].sort((a, b) => a.ts - b.ts);
+  const all = [...cardsToAttempts(cards, metaAll), ...cfAttempts(cfSubs, cf.bySlug, cfGrades)].sort((a, b) => a.ts - b.ts);
   const attempts = keep ? all.filter(keep) : all;
   return { st: replay(attempts, items), attempts, known, cards, metaAll, cat, cf };
 }
@@ -1100,6 +1111,76 @@ async function cfIndex() {
   return cfMemo;
 }
 async function getCfSubs() { return (await chrome.storage.local.get(CF_SUBS_KEY))[CF_SUBS_KEY] || { handle: null, at: 0, subs: [] }; }
+const CF_GRADES_KEY = 'cfGrades';          // { [submission id]: { slug, t, seconds, perceived?, starred? } }
+async function getCfGrades() { return (await chrome.storage.local.get(CF_GRADES_KEY))[CF_GRADES_KEY] || {}; }
+
+// ---------- watching a Codeforces submission (content/codeforces.js) ----------
+// The page tells us you just submitted; we poll your latest submissions
+// through the API until that one has a verdict, store it, and tell the tab:
+// Accepted brings up the rating card there, anything else a short note. The
+// time it took is from when you opened the problem (this sitting) to the
+// Accepted. It also syncs at once, so Today, the graph and the tracker
+// update without waiting for the next tab.
+const CF_WATCH_MS = 3000, CF_WATCH_TRIES = 50;
+const cfWatching = new Map();              // tab id -> the submit time being watched
+async function watchCf({ tabId, slug, since }) {
+  if (tabId == null) return;
+  if (cfWatching.get(tabId) === since) return;          // already on it
+  cfWatching.set(tabId, since);
+  const tell = (m) => { try { chrome.tabs.sendMessage(tabId, m)?.catch?.(() => {}); } catch (e) { /* tab gone */ } };
+  const handle = String((await getSettings()).cfHandle || '').trim();
+  if (!handle) { tell({ kind: 'cfVerdict', error: 'set your Codeforces handle in the extension’s Options to track verdicts' }); cfWatching.delete(tabId); return; }
+  try {
+    for (let i = 0; i < CF_WATCH_TRIES; i++) {
+      await new Promise(r => setTimeout(r, i ? CF_WATCH_MS : 1500));
+      if (cfWatching.get(tabId) !== since) return;        // a newer submission took over
+      let raw;
+      try { raw = await fetchCfStatus(handle, 1, 10); } catch (e) { continue; }
+      const mine = raw.filter(x => x.problem?.contestId && x.creationTimeSeconds * 1000 >= since - 30e3
+        && (!slug || cfSlug(x.problem.contestId, x.problem.index) === slug));
+      if (!mine.length) continue;
+      const sub = mine.sort((a, b) => b.creationTimeSeconds - a.creationTimeSeconds)[0];
+      if (!sub.verdict || sub.verdict === 'TESTING') { tell({ kind: 'cfWatching', test: sub.passedTestCount ? sub.passedTestCount + 1 : null }); continue; }
+      // final: store it with the rest
+      const st = await getCfSubs();
+      const sameHandle = !st.handle || st.handle.toLowerCase() === handle.toLowerCase();
+      await chrome.storage.local.set({ [CF_SUBS_KEY]: { ...st, handle, subs: mergeSubs(sameHandle ? st.subs : [], compactSubs(raw)) } });
+      const s2 = cfSlug(sub.problem.contestId, sub.problem.index);
+      const row = (await cfIndex()).bySlug[s2];
+      const t = sub.creationTimeSeconds * 1000;
+      let seconds = null;
+      const opened = (await chrome.storage.local.get('cfOpened')).cfOpened?.[s2];
+      if (opened && t > opened.at && t - opened.at < 8 * 3600e3) seconds = Math.round((t - opened.at) / 1000);
+      if (sub.verdict === 'OK') {
+        const grades = await getCfGrades();
+        grades[sub.id] = { ...(grades[sub.id] || {}), slug: s2, t, seconds };
+        await chrome.storage.local.set({ [CF_GRADES_KEY]: grades });
+      }
+      tell({ kind: 'cfVerdict', slug: s2, verdict: sub.verdict, test: (sub.passedTestCount ?? 0) + 1, submissionId: sub.id,
+             title: row?.title || sub.problem.name, rating: row?.rating ?? sub.problem.rating ?? null,
+             minutes: seconds != null ? Math.max(1, Math.round(seconds / 60)) : null });
+      if (sub.verdict === 'OK') {
+        setTimeout(() => { cfTrack().catch(() => {}); coachRefresh().catch(() => {}); }, 0);
+      }
+      return;
+    }
+    tell({ kind: 'cfVerdict', error: 'no verdict yet: it will show up at the next sync' });
+  } finally {
+    if (cfWatching.get(tabId) === since) cfWatching.delete(tabId);
+  }
+}
+
+// how hard it felt (1–4) and the star, from the rating card on Codeforces
+async function cfGrade({ submissionId, slug, perceived, starred }) {
+  if (submissionId == null) return { ok: false, error: 'no submission' };
+  const grades = await getCfGrades();
+  const g = { ...(grades[submissionId] || { slug, t: Date.now(), seconds: null }) };
+  if ([1, 2, 3, 4].includes(Number(perceived))) g.perceived = Number(perceived);
+  if (typeof starred === 'boolean') g.starred = starred;
+  grades[submissionId] = g;
+  await chrome.storage.local.set({ [CF_GRADES_KEY]: grades });
+  return { ok: true };
+}
 
 let cfSyncing = null;
 function cfSync({ force = false } = {}) {

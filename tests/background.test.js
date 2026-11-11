@@ -441,6 +441,59 @@ test('Codeforces in the tracker: a dashboard first, then a folder (with code) pe
   }
 });
 
+test('Codeforces submit: the verdict is watched, Accepted brings the card, the rating is kept', async () => {
+  freshStore();
+  const now = Math.floor(Date.now() / 1000) * 1000;      // the API has whole seconds
+  store.settings = { cfHandle: 'someone' };
+  store.cfOpened = { 'cf-1000-A': { at: now - 25 * 60e3, seen: now } };
+  const told = [];
+  const prev = chrome.tabs.sendMessage;
+  chrome.tabs.sendMessage = async (tabId, m) => { told.push({ tabId, ...m }); };
+  let polls = 0;
+  const raw = (verdict, passed) => ({ id: 777, contestId: 1000, creationTimeSeconds: Math.floor(now / 1000), programmingLanguage: 'GNU C++17',
+    problem: { contestId: 1000, index: 'A', name: 'Alpha', rating: 1200, tags: ['math'] }, verdict, passedTestCount: passed, author: { participantType: 'PRACTICE' } });
+  globalThis.__cfPage = async (url) => {
+    // the watcher asks for the newest 10; a background sync (count=10000) gets nothing
+    if (!/\/api\/user\.status\?handle=someone&from=1&count=10$/.test(url)) return { ok: true, status: 200, json: async () => ({ status: 'OK', result: [] }) };
+    polls++;
+    const result = polls === 1 ? [raw('TESTING', 3)] : [raw('OK', 12)];
+    return { ok: true, status: 200, json: async () => ({ status: 'OK', result }) };
+  };
+  try {
+    const r = await send({ kind: 'cfSubmitted', slug: 'cf-1000-A', at: now });
+    assert.ok(r.ok && r.watching);
+    await send({ kind: 'cfSubmitted', slug: 'cf-1000-A', at: now });     // the submissions page says it again
+    await new Promise(r2 => setTimeout(r2, 5200));
+    assert.equal(polls, 2, 'one watcher, not two');
+    assert.deepEqual(told[0], { tabId: 1, kind: 'cfWatching', test: 4 });
+    const v = told.find(m => m.kind === 'cfVerdict');
+    assert.equal(v.verdict, 'OK');
+    assert.equal(v.submissionId, 777);
+    assert.equal(v.minutes, 25, 'from opening the problem');
+    assert.equal(store.cfSubs.subs.at(-1).id, 777, 'stored at once');
+    assert.equal(store.cfGrades[777].seconds, 25 * 60);
+    await send({ kind: 'cfGrade', submissionId: 777, slug: 'cf-1000-A', perceived: 3, starred: true });
+    assert.equal(store.cfGrades[777].perceived, 3);
+    assert.equal(store.cfGrades[777].starred, true);
+    assert.equal((await send({ kind: 'cfGrade', slug: 'cf-1000-A', perceived: 2 })).ok, false, 'needs the submission');
+  } finally {
+    chrome.tabs.sendMessage = prev; delete globalThis.__cfPage;
+  }
+});
+
+test('Codeforces submit without a handle: the page is told to set one', async () => {
+  freshStore();
+  const told = [];
+  const prev = chrome.tabs.sendMessage;
+  chrome.tabs.sendMessage = async (tabId, m) => { told.push(m); };
+  try {
+    await send({ kind: 'cfSubmitted', slug: 'cf-1000-A', at: Date.now() });
+    await new Promise(r => setTimeout(r, 50));
+    assert.equal(told[0].kind, 'cfVerdict');
+    assert.match(told[0].error, /handle/);
+  } finally { chrome.tabs.sendMessage = prev; }
+});
+
 test('★ star: set on a held solve, kept through Esc or a rating, shown on the graph', async () => {
   freshStore();
   await send({ kind: 'recordSubmission', slug: 'two-sum', title: 'Two Sum', url: URL_TS, status: 'Accepted', submissionId: '90', source: 'network' });

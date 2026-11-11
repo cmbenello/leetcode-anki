@@ -17,6 +17,8 @@
 // equivalent (constructive algorithms, flows, …) stay "cf:<tag>".
 // Pure except the two fetch helpers at the bottom.
 
+import { perceivedScore } from './model.js';
+
 export const CF_API = 'https://codeforces.com/api';
 
 export const CF_TO_LC = Object.freeze({
@@ -119,7 +121,7 @@ const SESSION_GAP_MS = 3 * 3600e3;
  * on how long it took.
  * bySlug: { [slug]: { concepts } } for tags (a problem not in the catalog uses none).
  */
-export function cfAttempts(subs = [], bySlug = {}) {
+export function cfAttempts(subs = [], bySlug = {}, grades = {}) {
   const per = new Map();
   for (const s of subs) {
     if (NEUTRAL.has(s.v)) continue;
@@ -136,10 +138,14 @@ export function cfAttempts(subs = [], bySlug = {}) {
       if (!group.length) return;
       const ok = group.findIndex(g => g.v === 'OK');
       const end = ok >= 0 ? group[ok] : group[group.length - 1];
+      // the rating card on Codeforces (content/codeforces.js): how hard it felt,
+      // and the time from opening the problem to Accepted
+      const g = ok >= 0 ? grades[end.id] : null;
       out.push({ slug, ts: end.t, correct: ok >= 0 ? 1 : 0, tags, pPred: null,
-                 seconds: ok > 0 ? Math.round((end.t - group[0].t) / 1000) : null,
-                 verdict: end.v, factors: null, kind: group.some(g => g.c) ? 'cf-contest' : 'cf',
-                 fails: ok >= 0 ? ok : group.length, site: 'codeforces' });
+                 seconds: g?.seconds ?? (ok > 0 ? Math.round((end.t - group[0].t) / 1000) : null),
+                 verdict: end.v, factors: null, kind: group.some(x => x.c) ? 'cf-contest' : 'cf',
+                 fails: ok >= 0 ? ok : group.length, site: 'codeforces',
+                 perceived: g?.perceived ?? null, score: ok >= 0 ? perceivedScore(g?.perceived) : 0 });
       group = [];
     };
     for (const s of arr) {
