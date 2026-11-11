@@ -412,6 +412,34 @@ test('− / + on Today keep the set and what you\'ve done: fewer drops unfinishe
   assert.equal(more.done, 1);
 });
 
+test('Today ticks any Accepted since the set was made: after a peek, and one you never rated', async () => {
+  freshStore();
+  const first = await send({ kind: 'getToday' });
+  const [peeked, unrated, old] = first.items;
+  const now = Date.now();
+  store.cards ||= {};
+  // graded, but you opened the editorial first: a miss for the model, still done today
+  store.cards[peeked.slug] = { slug: peeked.slug, title: peeked.title, site: 'leetcode', reps: 1, lapses: 0, due: now + 864e5,
+    history: [{ t: now, q: 3, perceived: 3, submission: { status: 'Accepted', at: now }, factors: { peeked: true, failsBeforeAc: 0 } }],
+    submissions: [{ id: 'p1', t: now - 2000, status: 'Accepted' }] };
+  // Accepted, then the tab closed before rating: it waits in pendingProblems
+  store.pendingProblems = { [unrated.slug]: { title: unrated.title, site: 'leetcode', at: now,
+    submissions: [{ id: 'u1', t: now - 60e3, status: 'Wrong Answer' }, { id: 'u2', t: now, status: 'Accepted' }] } };
+  // solved, but before today's set was made: not today's
+  store.cards[old.slug] = { slug: old.slug, title: old.title, site: 'leetcode', reps: 1, lapses: 0, due: now + 864e5,
+    history: [{ t: store.dailySet.made - 3600e3, q: 4, factors: { failsBeforeAc: 0 } }],
+    submissions: [{ id: 'o1', t: store.dailySet.made - 3600e3, status: 'Accepted' }] };
+  const r = await send({ kind: 'getToday' });
+  const done = Object.fromEntries(r.items.map(x => [x.slug, x.done]));
+  assert.equal(done[peeked.slug], true, 'peeked, still done');
+  assert.equal(done[unrated.slug], true, 'never rated, still done');
+  assert.equal(done[old.slug], false, 'solved before the set was made');
+  assert.equal(r.done, 2);
+  // the model's view is unchanged: the peeked solve is still a miss (only the earlier one counts)
+  const acc = await send({ kind: 'getAccuracy' });
+  assert.deepEqual(acc.week, { solves: 1, firstTry: 1, rate: 1 }, 'the peeked Accepted is not counted as a solve');
+});
+
 test('unit picks are consistent: today\'s problem for the unit first, then the same list on every click', async () => {
   freshStore();
   const t = await send({ kind: 'getToday' });

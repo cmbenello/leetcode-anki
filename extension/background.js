@@ -1340,6 +1340,20 @@ async function reviewPick(ls, skip = new Set()) {
   } catch (e) { return null; }
 }
 
+// Today's ✓: an Accepted since the set was made (a minute's grace). Not the
+// model's idea of a solve: after a peek at the editorial the model counts a
+// miss (attemptCorrect), but you still did today's problem, and an Accepted
+// you never rated (still waiting in pendingProblems) is done too.
+function acceptedSince(ls, pend, from) {
+  const done = new Map();
+  const mark = (slug, t) => { if (t >= from && !(done.get(slug) <= t)) done.set(slug, t); };
+  const ac = (x) => /accepted/i.test(x?.status || '');
+  for (const a of ls.attempts) if (a.correct) mark(a.slug, a.ts);
+  for (const c of Object.values(ls.cards)) for (const x of c.submissions || []) if (!x.undated && ac(x)) mark(c.slug, x.t);
+  for (const [slug, p] of Object.entries(pend)) for (const x of p.submissions || []) if (!x.undated && ac(x)) mark(slug, x.t);
+  return done;
+}
+
 async function getToday({ swap = null } = {}) {
   cfSync().catch(() => {});
   const n = Math.max(2, Math.min(8, Number((await getSettings()).dailyCount) || 4));
@@ -1350,6 +1364,7 @@ async function getToday({ swap = null } = {}) {
   const now = Date.now();
   coachRefresh().catch(() => {});           // throttled; re-plans when there's something new
   let saved = (await chrome.storage.local.get(DAILY_KEY))[DAILY_KEY];
+  const pend = await getPending();
   const seed = [...`${day}:${swap || ''}`].reduce((h, ch) => (Math.imul(h, 31) + ch.charCodeAt(0)) | 0, 11);
   const rng = mulberry32(seed);
   // remade when the day, the path's start or the sites change (a set from
@@ -1363,7 +1378,7 @@ async function getToday({ swap = null } = {}) {
     // − / + on Today: keep the set, and what you've done in it. Fewer drops
     // unfinished problems from the end (never a solved one); more adds new
     // ones, learn problems first.
-    const solvedNow = new Set(ls.attempts.filter(a => a.correct && a.ts >= saved.made - 60e3).map(a => a.slug));
+    const solvedNow = acceptedSince(ls, pend, saved.made - 60e3);
     const items = [...saved.items];
     for (let i = items.length - 1; i >= 0 && items.length > n; i--) if (!solvedNow.has(items[i].slug)) items.splice(i, 1);
     if (items.length < n) {
@@ -1395,15 +1410,14 @@ async function getToday({ swap = null } = {}) {
   }
   // a newer plan than the one this set was made with: its picks replace what you haven't done yet
   if (coach?.plan && coach.plan.at !== saved.coachAt) {
-    const solvedNow = new Set(ls.attempts.filter(a => a.correct && a.ts >= saved.made - 60e3).map(a => a.slug));
+    const solvedNow = acceptedSince(ls, pend, saved.made - 60e3);
     const doneItems = saved.items.filter(x => solvedNow.has(x.slug));
     const rest = withCoachPicks(saved.items.filter(x => !solvedNow.has(x.slug)), coach.plan, ls, n - doneItems.length, now, doneItems);
     saved = { ...saved, items: [...doneItems, ...rest], coachAt: coach.plan.at };
   }
   await chrome.storage.local.set({ [DAILY_KEY]: saved });
-  // ✓ = solved since the set was made (a Codeforces solve shows after its next sync)
-  const solvedAt = new Map();
-  for (const a of ls.attempts) if (a.correct && a.ts >= saved.made - 60e3) solvedAt.set(a.slug, a.ts);
+  // ✓ = Accepted since the set was made (a Codeforces solve shows after its next sync)
+  const solvedAt = acceptedSince(ls, pend, saved.made - 60e3);
   const labelOf = (k) => state.units.find(u => u.key === k)?.label ?? UNIT_BY_KEY[k]?.label ?? null;
   const items = saved.items.map(x => ({ ...x, done: solvedAt.has(x.slug), unitLabel: x.unit ? labelOf(x.unit) : null }));
   const done = items.filter(x => x.done).length;
