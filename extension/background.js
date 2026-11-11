@@ -20,7 +20,7 @@ import { validatePhases, normalizePhases, phasesFor, phaseSummary } from './lib/
 import { primaryTopic, topicTags, TOPICS } from './lib/topics.js';
 import { subtopicOf, subtopicTags, subtopicLabel } from './lib/subtopics.js';
 import { topicStrength, cleanScore } from './lib/strength.js';
-import { curriculumState, pickDaily, lcRating, inUnit, UNIT_BY_KEY, ICPC_TOPICS, LEARN_P } from './lib/curriculum.js';
+import { curriculumState, pickDaily, lcRating, inUnit, UNIT_BY_KEY, ICPC_TOPICS, LEARN_P, unitsFor } from './lib/curriculum.js';
 import { coachInput, validatePlan, coachMessage, helperError, coachModelOf, COACH_HOST, COACH_MIN_GAP_MS } from './lib/coach.js';
 import { solvesFrom, settleCoverage, dueFamilies, RANK, COVER_MIN } from './lib/sisters.js';
 import { parseSnapshot, compactSubs, mergeSubs, cfAttempts, cfSolved, fetchCfCatalog, fetchCfStatus, drillCfId, isCf, cfUrl, cfSlug } from './lib/codeforces.js';
@@ -1056,9 +1056,12 @@ async function learnerState({ keep = null } = {}) {
   await haveCatalog();
   const cat = await catalogIndex();
   const [cards, rawMeta] = [await getCards(), await getAllMeta()];
-  const cf = await cfIndex();
-  const cfSubs = (await getCfSubs()).subs;
-  const cfGrades = await getCfGrades();
+  // Codeforces off (the default): nothing from it is read, so the model,
+  // Today, the path and the coach are LeetCode only
+  const on = await cfOn();
+  const cf = on ? await cfIndex() : CF_OFF;
+  const cfSubs = on ? (await getCfSubs()).subs : [];
+  const cfGrades = on ? await getCfGrades() : {};
   if (!keep) {
     let h = 0, sub = 0;
     for (const c of Object.values(cards)) { h += (c.history?.length || 0); sub += (c.submissions?.length || 0); }
@@ -1086,7 +1089,7 @@ function buildLearnerState(cards, rawMeta, cat, cf, cfSubs, keep, cfGrades = {})
   // difficulty and its tags map onto the same concepts (lib/codeforces.js).
   const all = [...cardsToAttempts(cards, metaAll), ...cfAttempts(cfSubs, cf.bySlug, cfGrades)].sort((a, b) => a.ts - b.ts);
   const attempts = keep ? all.filter(keep) : all;
-  return { st: replay(attempts, items), attempts, known, cards, metaAll, cat, cf };
+  return { st: replay(attempts, items), attempts, known, cards, metaAll, cat, cf, cfOn: cf !== CF_OFF };
 }
 
 // ---------- Codeforces ----------
@@ -1111,6 +1114,10 @@ async function cfIndex() {
   return cfMemo;
 }
 async function getCfSubs() { return (await chrome.storage.local.get(CF_SUBS_KEY))[CF_SUBS_KEY] || { handle: null, at: 0, subs: [] }; }
+// Codeforces is opt-in (Options → Codeforces): off, nothing is synced or used
+const CF_OFF = Object.freeze({ at: 'off', rows: [], bySlug: {} });
+async function cfOn() { return (await getSettings()).cfEnabled === true; }
+async function cfSubsIfOn() { return (await cfOn()) ? (await getCfSubs()).subs : []; }
 const CF_GRADES_KEY = 'cfGrades';          // { [submission id]: { slug, t, seconds, perceived?, starred? } }
 async function getCfGrades() { return (await chrome.storage.local.get(CF_GRADES_KEY))[CF_GRADES_KEY] || {}; }
 
@@ -1128,7 +1135,9 @@ async function watchCf({ tabId, slug, since }) {
   if (cfWatching.get(tabId) === since) return;          // already on it
   cfWatching.set(tabId, since);
   const tell = (m) => { try { chrome.tabs.sendMessage(tabId, m)?.catch?.(() => {}); } catch (e) { /* tab gone */ } };
-  const handle = String((await getSettings()).cfHandle || '').trim();
+  const settings = await getSettings();
+  if (settings.cfEnabled !== true) { cfWatching.delete(tabId); return; }
+  const handle = String(settings.cfHandle || '').trim();
   if (!handle) { tell({ kind: 'cfVerdict', error: 'set your Codeforces handle in the extension’s Options to track verdicts' }); cfWatching.delete(tabId); return; }
   try {
     for (let i = 0; i < CF_WATCH_TRIES; i++) {
@@ -1186,7 +1195,9 @@ let cfSyncing = null;
 function cfSync({ force = false } = {}) {
   return cfSyncing ||= (async () => {
     try {
-      const handle = String((await getSettings()).cfHandle || '').trim();
+      const settings = await getSettings();
+      if (settings.cfEnabled !== true) return { ok: true, off: true, handle: null, count: 0 };
+      const handle = String(settings.cfHandle || '').trim();
       let st = await getCfSubs();
       if (!handle) return { ok: true, handle: null, count: 0 };
       if (st.handle?.toLowerCase() !== handle.toLowerCase()) st = { handle, at: 0, subs: [] };   // new handle: start over
@@ -1266,7 +1277,7 @@ async function curriculumInputs() {
     const p = curriculumItem(a.slug, ls.cat, ls.cf);
     if (p) solves.push({ ...p, t: a.ts });
   }
-  return { ...ls, solves, since };
+  return { ...ls, solves, since, units: unitsFor({ codeforces: ls.cfOn }) };
 }
 
 function dailyPool(ls, exclude) {
@@ -1300,17 +1311,19 @@ async function getToday({ swap = null } = {}) {
   const day = todayKey();
   const ls = await curriculumInputs();
   const coach = await getCoach();
-  const state = curriculumState(ls.solves, planOpts(coach?.plan));
+  const state = curriculumState(ls.solves, curOpts(ls, coach?.plan));
   const now = Date.now();
   coachRefresh().catch(() => {});           // throttled; re-plans when there's something new
   let saved = (await chrome.storage.local.get(DAILY_KEY))[DAILY_KEY];
   const seed = [...`${day}:${swap || ''}`].reduce((h, ch) => (Math.imul(h, 31) + ch.charCodeAt(0)) | 0, 11);
   const rng = mulberry32(seed);
-  if (!saved || saved.day !== day || saved.n !== n || saved.since !== ls.since) {
+  // remade when the day, its size, the path's start or the sites change
+  // (a set from before the Codeforces switch was made with both sites)
+  if (!saved || saved.day !== day || saved.n !== n || saved.since !== ls.since || (saved.cf ?? true) !== ls.cfOn) {
     const review = await reviewPick(ls);
     let items = pickDaily({ state, pool: dailyPool(ls, []), pOf: (p) => predictItem(ls.st, p, now), review, n, rng });
     items = withCoachPicks(items, coach?.plan, ls, n, now);
-    saved = { day, n, since: ls.since, made: now, items, coachAt: coach?.plan?.at ?? null };
+    saved = { day, n, since: ls.since, cf: ls.cfOn, made: now, items, coachAt: coach?.plan?.at ?? null };
   } else if (swap) {
     // swap one: same kind of slot, anything not already in the set
     const i = saved.items.findIndex(x => x.slug === swap);
@@ -1435,7 +1448,9 @@ async function pingHelper() {
   return st;
 }
 // (a drill whose unit no longer exists, after the curriculum changed, is dropped)
-const planOpts = (plan) => (plan ? { drills: (plan.drills || []).filter(d => UNIT_BY_KEY[d.after?.[0]]), need: plan.need || {}, focus: plan.focus || [] } : {});
+const planOpts = (plan, units) => (plan ? { drills: (plan.drills || []).filter(d => units.some(u => u.key === d.after?.[0])), need: plan.need || {}, focus: plan.focus || [] } : {});
+// curriculumState's options: the units for the sites you use, and the coach's plan
+const curOpts = (ls, plan) => ({ ...planOpts(plan, ls.units), units: ls.units });
 
 // today's set with the coach's picks in front: they replace the rule-picked
 // items one for one, and the rule picks fill whatever it didn't cover
@@ -1447,14 +1462,16 @@ function withCoachPicks(items, plan, ls, n, now, keep = []) {
     if (picked.length >= n || tried.has(pk.id) || picked.some(x => x.slug === pk.id)) continue;
     const p = curriculumItem(pk.id, ls.cat, ls.cf);
     if (!p) continue;
-    const unit = [...(plan.drills || []), ...Object.values(UNIT_BY_KEY)].find(u => inUnit(u, p))?.key ?? null;
+    const unit = [...(plan.drills || []), ...ls.units].find(u => inUnit(u, p))?.key ?? null;
     picked.push({ ...p, slot: pk.slot, unit, p: predictItem(ls.st, p, now), coach: true });
   }
   // each pick takes the place of a rule pick of the same kind, so the set
-  // keeps its shape (the stretch and the backlog review stay unless replaced)
-  const fill = items.filter(x => !picked.some(y => y.slug === x.slug));
+  // keeps its shape (the stretch and the backlog review stay unless replaced);
+  // a pick the rules had chosen too just takes its own place
+  const fill = [...items];
   for (const pk of picked) {
-    let i = fill.findIndex(x => x.slot === pk.slot);
+    let i = fill.findIndex(x => x.slug === pk.slug);
+    if (i < 0) i = fill.findIndex(x => x.slot === pk.slot);
     if (i < 0) i = fill.findIndex(x => x.slot === 'learn');
     if (i >= 0) fill.splice(i, 1);
   }
@@ -1493,7 +1510,7 @@ async function runCoach(force) {
   if (!force && prev?.plan && prev.attemptsSeen === ls.attempts.length) return { ok: true, skipped: 'nothing new' };
   await chrome.storage.local.set({ [COACH_KEY]: { ...(prev || {}), tried: now } });   // one try per gap, even if it fails
   const plan = prev?.plan || null;
-  const state = curriculumState(ls.solves, planOpts(plan));
+  const state = curriculumState(ls.solves, curOpts(ls, plan));
   const n = Math.max(2, Math.min(8, Number(settings.dailyCount) || 4));
 
   // the shortlist: for the units in play, the unseen problems nearest a ~65% chance
@@ -1520,16 +1537,16 @@ async function runCoach(force) {
   });
   const today = (await chrome.storage.local.get(DAILY_KEY))[DAILY_KEY];
   const input = coachInput({ state, attempts: recent, mastery: mastery(ls.st), plan, candidates,
-                             today: today?.day === todayKey() ? today.items : [], n, since: ls.since, now });
+                             today: today?.day === todayKey() ? today.items : [], n, since: ls.since, now, codeforces: ls.cfOn });
   coachCalling = true;
   try {
-    const r = await askHelper(coachMessage(input, coachModelOf(settings.coachModel)));
+    const r = await askHelper(coachMessage(input, coachModelOf(settings.coachModel), { codeforces: ls.cfOn }));
     if (!r.ok) {
       if (r.helper === false) await chrome.storage.local.set({ [HELPER_KEY]: { ok: false, error: r.error, at: Date.now() } });
       throw new Error(r.error || 'the coach couldn’t answer');
     }
     const { cfTags, lcTags } = knownTags(ls);
-    const v = validatePlan(r.plan, { cfTags, lcTags, candidateIds: new Set(candidates.map(c => c.id)), prevDrills: plan?.drills || [], n, now });
+    const v = validatePlan(r.plan, { cfTags, lcTags, candidateIds: new Set(candidates.map(c => c.id)), prevDrills: plan?.drills || [], n, now, units: ls.units });
     await chrome.storage.local.set({ [COACH_KEY]: { plan: v, at: now, tried: now, attemptsSeen: ls.attempts.length, error: null, model: r.model || null } });
     return { ok: true, plan: v };
   } catch (e) {
@@ -1567,8 +1584,8 @@ async function getUnitPicks(key, k = 3) {
   const daily = (await chrome.storage.local.get(DAILY_KEY))[DAILY_KEY];
   const todays = daily?.day === day ? daily.items.filter(x => x.unit === key && !tried.has(x.slug)).map(x => x.slug) : [];
   let store = (await chrome.storage.local.get(UNIT_PICKS_KEY))[UNIT_PICKS_KEY];
-  if (!store || store.day !== day) store = { day, byUnit: {} };
-  let kept = (store.byUnit[key] || []).filter(sl => !tried.has(sl) && !todays.includes(sl));
+  if (!store || store.day !== day || (store.cf ?? true) !== ls.cfOn) store = { day, cf: ls.cfOn, byUnit: {} };
+  let kept = (store.byUnit[key] || []).filter(sl => !tried.has(sl) && !todays.includes(sl) && curriculumItem(sl, ls.cat, ls.cf));
   if (todays.length + kept.length < k) {
     const ranked = dailyPool(ls, [...todays, ...kept])
       .filter(p => inUnit(unit, p))
@@ -1611,6 +1628,7 @@ async function fetchCfSource(slug, id) {
 async function doCfTrack() {
   const settings = await getSettings();
   if (!settings.syncEnabled || !settings.githubToken || !settings.githubRepo) return { ok: false, off: true };
+  if (settings.cfEnabled !== true) return { ok: true, skipped: 'Codeforces is off' };
   const { subs } = await getCfSubs();
   if (!subs.length) return { ok: true, skipped: 'no submissions' };
   const maxId = subs.reduce((m, x) => Math.max(m, x.id), 0);
@@ -1633,7 +1651,7 @@ async function doCfTrack() {
   let curriculum = null;
   try {
     const ls = await curriculumInputs();
-    const state = curriculumState(ls.solves, planOpts((await getCoach())?.plan));
+    const state = curriculumState(ls.solves, curOpts(ls, (await getCoach())?.plan));
     const core = state.units.filter(u => !u.drill);
     curriculum = { done: core.filter(u => u.done).length, total: core.length,
                    current: state.current.map(k => state.units.find(u => u.key === k)?.short || k) };
@@ -2128,7 +2146,7 @@ async function finishImport(st) {
 async function drillAttemptsJsonl() {
   const [metaAll, cat] = [await richMeta(), await catalogIndex()];
   const cf = await cfIndex();
-  const attempts = [...cardsToAttempts(await getCards(), metaAll), ...cfAttempts((await getCfSubs()).subs, cf.bySlug)]
+  const attempts = [...cardsToAttempts(await getCards(), metaAll), ...cfAttempts(await cfSubsIfOn(), cf.bySlug)]
     .sort((a, b) => a.ts - b.ts);
   return attempts.map(a => isCf(a.slug) ? JSON.stringify({
     // Codeforces practice, in Drill's own Codeforces item ids (cf:<contest>/<index>)
@@ -2623,7 +2641,7 @@ async function renderReadme() {
   const quantCards = Object.values(await getQuantIndex());
   const quantDue = quantCards.filter(c => (c.due ?? 0) <= now).length;
   const quantReviews = quantCards.reduce((s, c) => s + (c.reviews || 0), 0);
-  const cfSolvedN = Object.keys(cfSolved((await getCfSubs()).subs)).length;
+  const cfSolvedN = Object.keys(cfSolved(await cfSubsIfOn())).length;
 
   const all = Object.values(cards);
   const bySite = { leetcode: [], neetcode: [] };

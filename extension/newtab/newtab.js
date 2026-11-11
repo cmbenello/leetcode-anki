@@ -842,7 +842,7 @@ async function loadDashboard() {
   $('#stat-due').textContent = r.due.length + quantDue.length;
   $('#stat-tracked').textContent = r.total + quantRows.length;
   let cfSubs = [];
-  try { cfSubs = (await chrome.storage.local.get('cfSubs')).cfSubs?.subs || []; } catch (e) { /* none */ }
+  try { if ((await getSettings()).cfEnabled === true) cfSubs = (await chrome.storage.local.get('cfSubs')).cfSubs?.subs || []; } catch (e) { /* none */ }
   const activity = activityByDay(await getCards(), qrCards, cfSubs);
   const todayCount = activity[dayKey(new Date())] ?? 0;
   const streak = computeStreak(activity);
@@ -1021,7 +1021,7 @@ function renderPills() {
     });
     wrap.appendChild(b);
   }
-  simple('ICPC', icpcMode, 'The ICPC curriculum: what’s done, what you’re on, what opens next', () => setMode(true));
+  simple('Path', icpcMode, 'Your path: the techniques you’ve done, what you’re on, what opens next', () => setMode(true));
   // No "+ set a goal" pill: the graph shows all your practice. Goals made
   // earlier still show here and can be edited or deleted from their pill.
 }

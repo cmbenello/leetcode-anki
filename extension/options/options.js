@@ -236,6 +236,15 @@ async function refreshCf() {
 }
 (async () => {
   const st = await getSettings();
+  const cfOnBox = $('#cf-on');
+  cfOnBox.checked = st.cfEnabled === true;
+  $('#cf-fields').disabled = !cfOnBox.checked;
+  cfOnBox.addEventListener('change', async () => {
+    await setSettings({ cfEnabled: cfOnBox.checked });
+    $('#cf-fields').disabled = !cfOnBox.checked;
+    setStatus($('#status'), cfOnBox.checked ? 'Codeforces on.' : 'LeetCode only.', 'ok');
+    if (cfOnBox.checked && $('#cf-handle').value.trim()) { await send('cfSync'); refreshCf(); }
+  });
   $('#cf-handle').value = st.cfHandle || '';
   $('#cf-template').value = st.cfTemplate === 'cpp' ? 'cpp' : 'python';
   $('#cf-template').addEventListener('change', async () => {

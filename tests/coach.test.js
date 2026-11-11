@@ -1,7 +1,8 @@
 // Run with:  node tests/coach.test.js
 // The ICPC coach: what goes to Claude, and how its plan is checked before the extension uses it.
 import assert from 'node:assert/strict';
-import { coachInput, validatePlan, coachMessage, helperError, clipWords, clipSentences, shortLabel, PLAN_SCHEMA, COACH_SYSTEM } from '../extension/lib/coach.js';
+import { coachInput, validatePlan, coachMessage, helperError, clipWords, clipSentences, shortLabel, PLAN_SCHEMA, COACH_SYSTEM, coachSystem } from '../extension/lib/coach.js';
+import { LC_UNITS } from '../extension/lib/curriculum.js';
 import { curriculumState } from '../extension/lib/curriculum.js';
 
 const tests = [];
@@ -107,6 +108,21 @@ test('helper problems read as what to do about them', () => {
   assert.match(helperError('Specified native messaging host not found.'), /install\.sh/);
   assert.match(helperError('Access to the specified native messaging host is forbidden.'), /doesn’t know this extension/);
   assert.match(helperError('Native host has exited.'), /stopped/);
+});
+
+test('LeetCode only (the default): an interview coach, and a plan can\'t use a unit that\'s left out', () => {
+  assert.match(COACH_SYSTEM, /LeetCode for coding interviews/);
+  assert.doesNotMatch(COACH_SYSTEM, /ICPC|Codeforces and\/or/);
+  assert.match(coachSystem({ codeforces: true }), /preparing for the ICPC/);
+  assert.equal(coachMessage({}, 'opus', { codeforces: true }).system, coachSystem({ codeforces: true }));
+  const v = validatePlan({ note: '', weaknesses: [], picks: [], focus: ['flows', 'dp1'],
+    need: [{ unit: 'fft', solves: 4, why: '' }, { unit: 'dp1', solves: 6, why: '' }],
+    drills: [{ key: 'm', label: 'matching', parent: 'flows', cfTags: [], lcTags: ['array'], low: 2000, high: 2400, solves: 3, why: '' }] },
+    { ...known, units: LC_UNITS });
+  assert.deepEqual(v.need, { dp1: 6 }, 'fft is left out');
+  assert.equal(v.drills.length, 0, 'no drill off a left-out unit');
+  assert.deepEqual(v.focus, ['dp1']);
+  assert.equal(coachInput({ state: { units: [], current: [] } }).student.goal.includes('LeetCode'), true);
 });
 
 let failed = 0;

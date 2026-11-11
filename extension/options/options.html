@@ -161,12 +161,29 @@
     </section>
 
     <section>
+      <h2>Path</h2>
+      <p class="hint">
+        The path (the <b>Path</b> view on the new tab) starts from scratch: a unit only counts problems
+        solved from this day on. Move it back to count older solves, or forward to start over.
+      </p>
+      <div class="row">
+        <label class="inline">Count path progress from <input id="icpc-since" type="date" /></label>
+      </div>
+    </section>
+
+    <section>
       <h2>Codeforces</h2>
       <p class="hint">
-        Your Codeforces handle. Submissions are read from Codeforces' public API (no login, nothing
-        written) every few minutes while you use the new tab. They feed the predictor alongside your
-        LeetCode history, and drive the ICPC curriculum and daily set.
+        Off, everything is LeetCode only: Today, the path and the coach use LeetCode problems, and the
+        path leaves out the units LeetCode has too few problems for (flows, FFT and the like). On, your
+        Codeforces submissions are read from its public API (no login, nothing written) every few minutes
+        while you use the new tab; they feed the predictor alongside your LeetCode history, and the path
+        becomes the full ICPC curriculum with problems from both sites.
       </p>
+      <div class="row">
+        <label class="inline"><input id="cf-on" type="checkbox" /> Use Codeforces</label>
+      </div>
+      <fieldset id="cf-fields" class="plain">
       <div class="row">
         <label class="inline">Handle <input id="cf-handle" type="text" placeholder="your handle" autocomplete="off" spellcheck="false" /></label>
         <button id="cf-sync" type="button">Save &amp; sync</button>
@@ -185,19 +202,13 @@
           </select>
         </label>
       </div>
-      <p class="hint">
-        The ICPC curriculum starts from scratch: a unit only counts problems solved (on either site)
-        from this day on. Move it back to count older solves, or forward to start over.
-      </p>
-      <div class="row">
-        <label class="inline">Count ICPC progress from <input id="icpc-since" type="date" /></label>
-      </div>
+      </fieldset>
     </section>
 
     <section>
-      <h2>ICPC coach (Claude Code)</h2>
+      <h2>Coach (Claude Code)</h2>
       <p class="hint">
-        Claude coaches the ICPC curriculum through your own <code>claude</code> CLI, so no API key: it uses
+        Claude coaches the path through your own <code>claude</code> CLI, so no API key: it uses
         whatever account Claude Code is logged in with. After you solve something (at most every 20 minutes)
         it reads your curriculum progress and recent attempts, then picks the units to focus on, raises the
         bar where you're shaky, adds small drill branches to the tree, chooses today's problems and leaves you

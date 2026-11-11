@@ -327,7 +327,7 @@ test('ICPC: the curriculum starts from scratch, so old solves tick nothing off; 
   assert.equal(sw.items[0].slot, r.items[0].slot);
 });
 
-test('ICPC coach: through the claude CLI helper, the plan sets the focus, adds a drill and picks today\'s problems', async () => {
+test('coach: through the claude CLI helper, the plan sets the focus, adds a drill and picks today\'s problems', async () => {
   freshStore();
   let calls = 0, msg = null;
   try {
@@ -344,7 +344,7 @@ test('ICPC coach: through the claude CLI helper, the plan sets the focus, adds a
       return { ok: true, model: 'claude-fable-5-2', plan: {
         note: 'Start with implementation; read every statement to the end.', weaknesses: [],
         focus: ['impl'], need: [{ unit: 'impl', solves: 6, why: 'build speed first' }],
-        drills: [{ key: 'io', label: 'fast input & output', parent: 'impl', cfTags: ['implementation'], lcTags: [], low: 800, high: 1100, solves: 2, why: 'ICPC I/O' }],
+        drills: [{ key: 'io', label: 'careful simulation', parent: 'impl', cfTags: ['implementation'], lcTags: ['simulation'], low: 800, high: 1100, solves: 2, why: 'off-by-ones' }],
         picks: [{ id: ids[0], slot: 'learn' }, { id: ids[1], slot: 'learn' }, { id: 'made-up-id', slot: 'learn' }],
       } };
     };
@@ -354,6 +354,7 @@ test('ICPC coach: through the claude CLI helper, the plan sets the focus, adds a
     assert.equal(msg.type, 'coach');
     assert.ok(msg.schema && msg.system, 'the plan schema and the coach prompt go to claude');
     assert.equal(msg.model, 'opus', 'Opus by default');
+    assert.match(msg.system, /LeetCode for coding interviews/, 'Codeforces off: coached for LeetCode interviews');
     r = await send({ kind: 'getToday' });
     assert.ok(r.coach.on && r.coach.note.startsWith('Start with implementation'));
     assert.equal(r.coach.model, 'claude-fable-5-2');
@@ -419,7 +420,7 @@ test('Codeforces in the tracker: a dashboard first, then a folder (with code) pe
   };
   globalThis.__cfPage = async () => ({ ok: true, status: 200, text: async () => '<pre id="program-source-text">int main(){}</pre>' });
   try {
-    store.settings = { ...(store.settings || {}), syncEnabled: true, githubToken: 't', githubRepo: 'me/tracker' };
+    store.settings = { ...(store.settings || {}), cfEnabled: true, syncEnabled: true, githubToken: 't', githubRepo: 'me/tracker' };
     const now = Date.now();
     store.cfSubs = { handle: 'x', at: now, subs: [{ id: 10, t: now - 864e5, slug: 'cf-1000-A', v: 'OK', c: 0, l: 'GNU C++17' }] };
     let r = await send({ kind: 'cfTrack' });
@@ -444,7 +445,7 @@ test('Codeforces in the tracker: a dashboard first, then a folder (with code) pe
 test('Codeforces submit: the verdict is watched, Accepted brings the card, the rating is kept', async () => {
   freshStore();
   const now = Math.floor(Date.now() / 1000) * 1000;      // the API has whole seconds
-  store.settings = { cfHandle: 'someone' };
+  store.settings = { cfEnabled: true, cfHandle: 'someone' };
   store.cfOpened = { 'cf-1000-A': { at: now - 25 * 60e3, seen: now } };
   const told = [];
   const prev = chrome.tabs.sendMessage;
@@ -483,6 +484,7 @@ test('Codeforces submit: the verdict is watched, Accepted brings the card, the r
 
 test('Codeforces submit without a handle: the page is told to set one', async () => {
   freshStore();
+  store.settings = { cfEnabled: true };
   const told = [];
   const prev = chrome.tabs.sendMessage;
   chrome.tabs.sendMessage = async (tabId, m) => { told.push(m); };
@@ -492,6 +494,37 @@ test('Codeforces submit without a handle: the page is told to set one', async ()
     assert.equal(told[0].kind, 'cfVerdict');
     assert.match(told[0].error, /handle/);
   } finally { chrome.tabs.sendMessage = prev; }
+});
+
+test('LeetCode only by default: Codeforces is never fetched or used, and the path drops units LeetCode can\'t fill', async () => {
+  freshStore();
+  const now = Date.now();
+  store.settings = { cfHandle: 'someone' };                       // a handle, but Codeforces not switched on
+  store.cfSubs = { handle: 'someone', at: 0, subs: [{ id: 1, t: now - 3600e3, slug: 'cf-1000-A', v: 'OK', c: 0, l: 'PyPy 3-64' }] };
+  let fetched = 0;
+  const told = [];
+  const prev = chrome.tabs.sendMessage;
+  chrome.tabs.sendMessage = async (tabId, m) => { told.push(m); };
+  globalThis.__cfPage = async () => { fetched++; return { ok: true, status: 200, json: async () => ({ status: 'OK', result: [] }) }; };
+  try {
+    const r = await send({ kind: 'getToday' });
+    assert.ok(r.items.length && r.items.every(x => x.site === 'leetcode'), 'only LeetCode problems today');
+    assert.equal(r.units.filter(u => !u.drill).length, 35);
+    assert.ok(!r.units.some(u => ['flows', 'fft', 'constructive'].includes(u.key)), 'no Codeforces-only units');
+    assert.ok(r.units.every(u => !u.solved.some(s => s.site === 'codeforces')), 'Codeforces solves don\'t count');
+    assert.equal((await send({ kind: 'cfSync' })).off, true);
+    await send({ kind: 'cfSubmitted', slug: 'cf-1000-A', at: now });
+    await new Promise(res => setTimeout(res, 50));
+    assert.equal(fetched, 0, 'nothing fetched from Codeforces');
+    assert.equal(told.length, 0, 'the Codeforces page is left alone');
+    // switched on: the full curriculum, and today's set is remade
+    store.settings = { ...store.settings, cfEnabled: true };
+    const on = await send({ kind: 'getToday' });
+    assert.equal(on.units.filter(u => !u.drill).length, 53);
+    assert.equal(store.dailySet.cf, true, 'remade for both sites');
+  } finally {
+    chrome.tabs.sendMessage = prev; delete globalThis.__cfPage;
+  }
 });
 
 test('★ star: set on a held solve, kept through Esc or a rating, shown on the graph', async () => {

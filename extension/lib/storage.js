@@ -36,13 +36,15 @@ const DEFAULT_SETTINGS = {
   theme: 'glass',
   // Where clicking a problem on the dashboard takes you: 'leetcode' | 'neetcode'
   openOn: 'leetcode',
-  // Codeforces handle: your submissions feed the model and the ICPC curriculum
+  // Codeforces, opt-in: off, everything (Today, the path, the coach) is LeetCode only;
+  // on, your submissions for this handle feed the model and the ICPC curriculum too
+  cfEnabled: false,
   cfHandle: '',
   // what the "template" button on a Codeforces problem copies: 'python' (for PyPy) | 'cpp'
   cfTemplate: 'python',
   // how many problems in the daily set (2–8)
   dailyCount: 4,
-  // the ICPC curriculum counts solves from this day on (ms; set the first time it's shown)
+  // the path (curriculum) counts solves from this day on (ms; set the first time it's shown)
   icpcSince: null,
   // the ICPC coach (runs your claude CLI through native/install.sh's helper): an off switch,
   // and which Claude it asks: 'opus' | 'sonnet' | 'haiku'

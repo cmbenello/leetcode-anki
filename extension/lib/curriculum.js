@@ -115,13 +115,37 @@ export const UNITS = [
 ];
 export const UNIT_BY_KEY = Object.fromEntries(UNITS.map(u => [u.key, u]));
 
-const LC_BASE = { Easy: 950, Medium: 1400, Hard: 1900 };
-/** A LeetCode problem on the Codeforces scale: its label, nudged by acceptance. Rough on purpose. */
+// LeetCode only (Codeforces off in Options): the units LeetCode has too few
+// problems for (fewer than NEED in the band, or TOP_NEED in its upper half,
+// in the bundled catalog; tests/curriculum.test.js checks) are left out, and
+// what came after one builds on what it built on instead.
+export const LC_SKIP = ['constructive', 'interactive', 'mst', 'lca', 'probdp', 'ternary', 'meetmid', 'matrix', 'scc', 'flows',
+                        'crt', 'sqrt', 'geo2', 'suffix', 'treeadv', 'dpopt', 'fft', 'dsadv'];
+function withoutUnits(units, skip) {
+  const gone = new Set(skip), byKey = Object.fromEntries(units.map(u => [u.key, u]));
+  const through = (k) => (gone.has(k) ? byKey[k].after.flatMap(through) : [k]);
+  return units.filter(u => !gone.has(u.key)).map(u => {
+    const after = [...new Set(u.after.flatMap(through))];
+    return after.join() === u.after.join() ? u : { ...u, after };
+  });
+}
+export const LC_UNITS = withoutUnits(UNITS, LC_SKIP);
+/** The curriculum for the sites you practise on. */
+export const unitsFor = ({ codeforces = true } = {}) => (codeforces ? UNITS : LC_UNITS);
+
+// Each LeetCode difficulty covers a stretch of the Codeforces scale, about
+// where those problems sit there; acceptance places a problem within it
+// (10% accepted is the top of its range, 90% the bottom). Rough on purpose,
+// but it spans the whole curriculum: Hards reach the top units.
+export const LC_TIERS = { Easy: [800, 1200], Medium: [1200, 1900], Hard: [1800, 2600] };
+const LOGIT_MAX = Math.log10(9);           // acceptance clamped to 10–90%
+/** A LeetCode problem on the Codeforces scale. */
 export function lcRating(item) {
-  const base = LC_BASE[item?.difficulty];
-  if (base == null) return null;
+  const tier = LC_TIERS[item?.difficulty];
+  if (!tier) return null;
   const a = Math.min(0.9, Math.max(0.1, (item.acRate ?? 50) / 100));
-  return Math.round(base + 200 * Math.log10((1 - a) / a));
+  const t = (Math.log10((1 - a) / a) + LOGIT_MAX) / (2 * LOGIT_MAX);
+  return Math.round(tier[0] + t * (tier[1] - tier[0]));
 }
 
 /**
@@ -195,11 +219,12 @@ export function unitStatus(u, byKey, current = []) {
  *   n: clean solves in band, top: of those in its upper half, done, open
  *   (everything it builds on is done), last: when you last solved one.
  */
-export function curriculumState(solves, { drills = [], need = {}, focus = null } = {}) {
-  // drills: the coach's extra branches (lib/coach.js), units of their own that
-  // hang off a unit and don't gate anything; need: per-unit solve targets the
-  // coach raised or lowered; focus: the units it says to work on now
-  const all = [...UNITS, ...drills];
+export function curriculumState(solves, { units = UNITS, drills = [], need = {}, focus = null } = {}) {
+  // units: unitsFor(...), all of them or LeetCode's; drills: the coach's extra
+  // branches (lib/coach.js), units of their own that hang off a unit and don't
+  // gate anything; need: per-unit solve targets the coach raised or lowered;
+  // focus: the units it says to work on now
+  const all = [...units, ...drills];
   const out = {};
   for (const u of all) {
     const seen = new Map();
@@ -217,15 +242,15 @@ export function curriculumState(solves, { drills = [], need = {}, focus = null }
                    // the solves themselves, oldest first (the ICPC graph draws one dot each)
                    solved: list.sort((a, b) => a.t - b.t).map(s => ({ slug: s.slug, t: s.t, title: s.title, url: s.url, site: s.site, rating: s.rating })) };
   }
-  for (const u of UNITS) out[u.key].open = u.after.every(k => out[k].done);
+  for (const u of units) out[u.key].open = u.after.every(k => out[k].done);
   for (const d of drills) out[d.key].open = true;          // the coach opened it
-  const units = all.map(u => out[u.key]);
+  const state = all.map(u => out[u.key]);
   // current: the coach's focus when it names open units; otherwise two open
   // units, one to finish (the furthest along) and one new ground (the
   // earliest in curriculum order). Only finishing would never start a unit
   // LeetCode can't help with (constructive); only order would leave a
   // nearly-done unit hanging.
-  const open = units.filter(u => u.open && !u.done);
+  const open = state.filter(u => u.open && !u.done);
   const current = (focus || []).filter(k => out[k]?.open && !out[k].done).slice(0, 2);
   if (!current.length) {
     const core = open.filter(u => !u.drill);
@@ -233,7 +258,7 @@ export function curriculumState(solves, { drills = [], need = {}, focus = null }
     if (furthest) current.push(furthest.key);
     for (const u of core) { if (current.length >= 2) break; if (!current.includes(u.key)) current.push(u.key); }
   }
-  return { units, current };
+  return { units: state, current };
 }
 
 /**

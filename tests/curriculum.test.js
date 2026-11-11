@@ -1,12 +1,34 @@
 // Run with:  node tests/curriculum.test.js
 // The ICPC curriculum: units that open as the ones they build on are done, and the daily set.
 import assert from 'node:assert/strict';
-import { UNITS, UNIT_BY_KEY, ICPC_TOPICS, inUnit, curriculumState, pickDaily, lcRating, skillTree, unitStatus, NEED } from '../extension/lib/curriculum.js';
+import { readFileSync } from 'node:fs';
+import { UNITS, UNIT_BY_KEY, ICPC_TOPICS, inUnit, curriculumState, pickDaily, lcRating, skillTree, unitStatus, NEED, TOP_NEED, LC_UNITS, LC_SKIP, unitsFor } from '../extension/lib/curriculum.js';
 
 const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
 const cf = (slug, rating, tags, extra = {}) => ({ slug, site: 'codeforces', rating, cfTags: tags, ...extra });
 const lc = (slug, difficulty, acRate, tags) => ({ slug, site: 'leetcode', rating: lcRating({ difficulty, acRate }), lcTags: tags, difficulty });
+
+test('LeetCode only: the units LeetCode can fill (checked against the bundled catalog), still in order', () => {
+  const D = { E: 'Easy', M: 'Medium', H: 'Hard' };
+  const cat = JSON.parse(readFileSync(new URL('../extension/data/catalog.json', import.meta.url), 'utf8'));
+  const ps = cat.rows.filter(r => !r.p).map(r => ({ slug: r.s, site: 'leetcode', lcTags: r.g || [], rating: lcRating({ difficulty: D[r.d], acRate: r.a }) }));
+  const enough = (u) => {
+    const inb = ps.filter(p => p.rating >= u.band[0] && inUnit(u, p));
+    return inb.length >= NEED && inb.filter(p => p.rating >= (u.band[0] + u.band[1]) / 2).length >= TOP_NEED;
+  };
+  for (const u of LC_UNITS) assert.ok(enough(u), `${u.key} has too few LeetCode problems: add it to LC_SKIP`);
+  for (const k of LC_SKIP) assert.ok(!enough(UNIT_BY_KEY[k]), `${k} has enough LeetCode problems now: take it out of LC_SKIP`);
+  assert.equal(LC_UNITS.length + LC_SKIP.length, UNITS.length);
+  const seen = new Set();
+  for (const u of LC_UNITS) { for (const a of u.after) assert.ok(seen.has(a), `${u.key} builds on ${a}`); seen.add(u.key); }
+  assert.equal(unitsFor({ codeforces: false }), LC_UNITS);
+  assert.equal(unitsFor({ codeforces: true }), UNITS);
+  const s = curriculumState([], { units: LC_UNITS });
+  assert.equal(s.units.length, LC_UNITS.length);
+  assert.ok(!s.units.some(u => u.key === 'fft'));
+  assert.deepEqual(s.current, ['impl'], 'starts at the root');
+});
 
 test('every unit builds only on units before it, and every topic it names exists', () => {
   const seen = new Set();
@@ -23,7 +45,10 @@ test('a problem is in a unit by its tags and rating band (either site)', () => {
   assert.ok(!inUnit(impl, cf('b', 1900, ['implementation'])), 'far above the band');
   assert.ok(inUnit(dp1, lc('c', 'Medium', 45, ['dynamic-programming'])));
   assert.ok(!inUnit(dp1, lc('d', 'Medium', 45, ['tree'])));
-  assert.equal(lcRating({ difficulty: 'Medium', acRate: 50 }), 1400);
+  assert.equal(lcRating({ difficulty: 'Medium', acRate: 50 }), 1550, 'a middling Medium: the middle of its range');
+  assert.equal(lcRating({ difficulty: 'Easy', acRate: 95 }), 800, 'the easiest Easy');
+  assert.equal(lcRating({ difficulty: 'Hard', acRate: 8 }), 2600, 'the hardest Hards reach the top units');
+  assert.equal(lcRating({ difficulty: 'Medium', acRate: 10 }), 1900);
 });
 
 test('a unit is done after NEED clean solves with two in its upper half; what builds on it opens', () => {

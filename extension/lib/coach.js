@@ -32,19 +32,26 @@ export const COACH_MIN_GAP_MS = 20 * 60e3;
 export const MAX_DRILLS = 3;
 export const NEED_RANGE = [3, 10];
 
-export const COACH_SYSTEM = `You coach one student preparing for the ICPC. They want to do really well, and they are starting from little knowledge. Their practice runs through a browser extension with a fixed curriculum of units (a technique at a Codeforces rating band, opening once the units it builds on are done) and a daily set of problems from Codeforces and LeetCode.
-
-You get their curriculum progress, their recent attempts, the predictor's ability per concept, your previous plan, and a shortlist of problems you may assign. Return a plan in the given JSON shape.
+// The system prompt, for what you practise: LeetCode for interviews (the
+// default), or the ICPC with Codeforces as well.
+const COACH_ROLE = {
+  leetcode: `You coach one student getting very good at LeetCode for coding interviews. They want to be consistently strong: solve mediums and hards quickly and correctly on the first submission, so careless mistakes matter as much as missing techniques. Their practice runs through a browser extension with a fixed curriculum of units (a technique at a difficulty band, on a Codeforces-like scale where LeetCode Easy is about 800-1200, Medium 1200-1900 and Hard 1800-2600, opening once the units it builds on are done) and a daily set of LeetCode problems.`,
+  icpc: `You coach one student preparing for the ICPC. They want to do really well, and they are starting from little knowledge. Their practice runs through a browser extension with a fixed curriculum of units (a technique at a Codeforces rating band, opening once the units it builds on are done) and a daily set of problems from Codeforces and LeetCode.`,
+};
+const COACH_HOW = (cf) => `You get their curriculum progress, their recent attempts, the predictor's ability per concept, your previous plan, and a shortlist of problems you may assign. Return a plan in the given JSON shape.
 
 How to coach:
 - Read the attempts for evidence: wrong submissions and failed runs before Accepted, long times, problems that felt hard, editorial peeks, problems given up on. A weakness needs at least two attempts showing it; its area is two to four words and its evidence one line (at most 15 words) naming those past problems. At most three weaknesses.
 - focus: one or two keys (units or your drills) to work on now. Prefer finishing a unit they're close on, and don't let them skip a weak foundation that later units build on.
 - need: raise a unit's solve target (up to 10) where they pass but shakily, lower it (down to 3) where they're clearly strong. Leave units alone otherwise; the default is 5.
-- drills: at most three short extra branches for a specific, evidenced weakness, hanging off the unit it belongs to, with the Codeforces and/or LeetCode tags and a rating range that target it. Its label is 2-4 words (it's shown on a tree), its why one sentence. Keep a previous drill (same key) while it's still needed; drop it once it's done or no longer relevant.
+- drills: at most three short extra branches for a specific, evidenced weakness, hanging off the unit it belongs to, with ${cf ? 'the Codeforces and/or LeetCode tags' : 'the LeetCode tags'} and a rating range that target it. Its label is 2-4 words (it's shown on a tree), its why one sentence. Keep a previous drill (same key) while it's still needed; drop it once it's done or no longer relevant.
 - picks: exactly the number of problems asked for, only ids from the shortlist. Mostly "learn" (around a 60-70% predicted chance), one "stretch" (harder, around 40%) when four or more are asked for, and use "review" only for a problem that revisits a weakness.
 - Never describe, summarise or hint at what an assigned (shortlist) problem asks or how to solve it: the student hasn't read it yet, and any hint spoils it. Talk about their past attempts, not upcoming problems.
-- note: at most 35 words, one or two plain sentences to the student: the one thing to fix and what to do next. Be specific about their past attempts and practical about ICPC (first-try correctness, speed, reading the whole statement, edge cases).
+- note: at most 35 words, one or two plain sentences to the student: the one thing to fix and what to do next. Be specific about their past attempts and practical about ${cf ? 'ICPC (first-try correctness, speed, reading the whole statement, edge cases)' : 'interviews (first-try correctness, edge cases, checking the code before submitting, speed)'}.
 - Stay consistent with your previous plan unless the new attempts give a reason to change it.`;
+/** The coach's instructions: LeetCode for interviews, or the ICPC when Codeforces is on. */
+export const coachSystem = ({ codeforces = false } = {}) => `${COACH_ROLE[codeforces ? 'icpc' : 'leetcode']}\n\n${COACH_HOW(codeforces)}`;
+export const COACH_SYSTEM = coachSystem();
 
 // The plan's shape. Structured outputs can't express numeric bounds, so
 // validatePlan clamps numbers and counts.
@@ -111,10 +118,10 @@ export const shortLabel = (s) => { const t = clip(s, 200), head = t.split(':')[0
  * mastery: lib/model.js mastery(st)  plan: the previous validated plan or null
  * candidates: [{ id, title, site, rating, difficulty, tags, unit, p }]
  */
-export function coachInput({ state, attempts = [], mastery = [], plan = null, candidates = [], today = [], n = 4, since = null, now = Date.now() }) {
+export function coachInput({ state, attempts = [], mastery = [], plan = null, candidates = [], today = [], n = 4, since = null, now = Date.now(), codeforces = false }) {
   const confident = mastery.filter(m => m.confident);
   return {
-    student: { goal: 'ICPC, aiming high', startedCurriculumDaysAgo: ago(since, now), problemsPerDay: n },
+    student: { goal: codeforces ? 'ICPC, aiming high' : 'very strong at LeetCode for interviews: fast and right first time', startedCurriculumDaysAgo: ago(since, now), problemsPerDay: n },
     units: state.units.map(u => ({
       key: u.key, label: u.label, ...(u.drill ? { drillOf: u.after[0] } : {}), band: u.band, buildsOn: u.after,
       solved: u.n, need: u.need, inUpperHalf: u.top, status: u.done ? 'done' : u.open ? (state.current.includes(u.key) ? 'now' : 'open') : 'locked',
@@ -147,12 +154,14 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.round(Number(v) || 0
  * known: { cfTags: Set, lcTags: Set, candidateIds: Set }   prevDrills: drills already on the tree (kept start dates)
  * → { note, weaknesses, focus, need: { [unit]: n }, needList, drills: [unit-shaped], picks, at }
  */
-export function validatePlan(raw, { cfTags = new Set(), lcTags = new Set(), candidateIds = new Set(), prevDrills = [], now = Date.now(), n = 4 } = {}) {
+export function validatePlan(raw, { cfTags = new Set(), lcTags = new Set(), candidateIds = new Set(), prevDrills = [], now = Date.now(), n = 4, units = null } = {}) {
   if (!raw || typeof raw !== 'object') throw new Error('the coach sent no plan');
+  // units: the curriculum in use (unitsFor), so a plan can't name one that's left out
+  const byKey = units ? Object.fromEntries(units.map(u => [u.key, u])) : UNIT_BY_KEY;
   const prev = new Map(prevDrills.map(d => [d.key, d]));
   const drills = [];
   for (const d of (raw.drills || []).slice(0, MAX_DRILLS)) {
-    const parent = UNIT_BY_KEY[d?.parent];
+    const parent = byKey[d?.parent];
     if (!parent) continue;
     const cf = (d.cfTags || []).filter(t => cfTags.has(t));
     const lc = (d.lcTags || []).filter(t => lcTags.has(t));
@@ -167,10 +176,10 @@ export function validatePlan(raw, { cfTags = new Set(), lcTags = new Set(), cand
     });
   }
   const drillKeys = new Set(drills.map(d => d.key));
-  const valid = (k) => !!UNIT_BY_KEY[k] || drillKeys.has(k);
+  const valid = (k) => !!byKey[k] || drillKeys.has(k);
   const need = {}, needList = [];
   for (const x of raw.need || []) {
-    if (!UNIT_BY_KEY[x?.unit] || need[x.unit] != null) continue;
+    if (!byKey[x?.unit] || need[x.unit] != null) continue;
     need[x.unit] = clamp(x.solves, NEED_RANGE[0], NEED_RANGE[1]);
     needList.push({ unit: x.unit, solves: need[x.unit], why: clipSentences(x.why, 200) });
   }
@@ -195,11 +204,11 @@ export const DEFAULT_COACH_MODEL = 'opus';
 export const coachModelOf = (m) => (COACH_MODELS.includes(m) ? m : DEFAULT_COACH_MODEL);
 
 /** The message for the local helper: it runs claude with this system prompt, prompt, schema and model. */
-export function coachMessage(input, model = DEFAULT_COACH_MODEL) {
+export function coachMessage(input, model = DEFAULT_COACH_MODEL, { codeforces = false } = {}) {
   return {
     type: 'coach',
     model: coachModelOf(model),
-    system: COACH_SYSTEM,
+    system: coachSystem({ codeforces }),
     schema: PLAN_SCHEMA,
     prompt: `Here is where the student is. Plan their next steps.\n\n${JSON.stringify(input)}`,
   };

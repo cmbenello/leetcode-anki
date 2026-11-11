@@ -17,9 +17,11 @@
 // Codeforces has no judge endpoint to read like LeetCode's, so verdicts come
 // from the public API (user.status for your handle in Options).
 
-(() => {
+(async () => {
   if (window.__lcankiCf) return;
   window.__lcankiCf = true;
+  // Codeforces is opt-in (Options → Codeforces): off, this page is left alone
+  try { if ((await chrome.storage.local.get('settings')).settings?.cfEnabled !== true) return; } catch (e) { return; }
 
   const PROBLEM_RE = [
     /^\/problemset\/problem\/(\d+)\/([A-Za-z0-9]+)/,
