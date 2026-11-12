@@ -124,7 +124,7 @@ test('Blind 75 has 75 unique slugs', () => {
 });
 
 test('goal progress counts distinct matching solves, with pace to deadline', () => {
-  const g = makeGoal({ name: 'Google', type: 'tags', tags: ['graph'], target: 10, deadline: '2026-11-17' });
+  const g = makeGoal({ name: 'Company A', type: 'tags', tags: ['graph'], target: 10, deadline: '2026-11-27' });
   const solved = [
     { slug: 'number-of-islands', tags: ['graph'] },
     { slug: 'word-ladder', tags: ['graph'] },
@@ -133,8 +133,8 @@ test('goal progress counts distinct matching solves, with pace to deadline', () 
   const p = goalProgress(g, solved, NOW);
   assert.equal(p.done, 2);
   assert.equal(p.remaining, 8);
-  assert.ok(p.daysLeft >= 10 && p.daysLeft <= 11);
-  assert.ok(p.perDay > 0.7 && p.perDay < 0.9);
+  assert.ok(p.daysLeft >= 20 && p.daysLeft <= 21);
+  assert.ok(p.perDay > 0.35 && p.perDay < 0.45);
 });
 
 test('list goals target their own length; parseSlugList reads URLs and slugs', () => {
