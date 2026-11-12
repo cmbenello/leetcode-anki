@@ -367,6 +367,40 @@ async function loadToday(swap = null) {
   if (r?.ok) { try { localStorage.setItem(TODAY_CACHE, JSON.stringify(r)); } catch (e) { /* full or blocked */ } }
   paintToday(r);
 }
+// ✕: never pick this problem again (it's swapped for another), with a
+// moment to undo under whichever Today is showing
+let undoTimer = 0;
+async function hideToday(it, hide = true) {
+  const r = await send('hideProblem', { slug: it.slug, title: it.title, hide });
+  if (!r?.ok) return;
+  try { localStorage.setItem(TODAY_CACHE, JSON.stringify(r)); } catch (e) { /* full or blocked */ }
+  paintToday(r);
+  for (const el of document.querySelectorAll('.today-undo')) el.remove();
+  clearTimeout(undoTimer);
+  if (!hide) return;
+  for (const list of [$('#ic-today'), $('#today-list')]) {
+    const p = document.createElement('p');
+    p.className = 'today-undo';
+    p.append(`Hidden for good: ${it.title}. `);
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = 'Undo';
+    b.addEventListener('click', () => hideToday(it, false));
+    p.appendChild(b);
+    list.after(p);
+  }
+  undoTimer = setTimeout(() => { for (const el of document.querySelectorAll('.today-undo')) el.remove(); }, 12000);
+}
+function hideButton(it, cls) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = cls;
+  b.title = 'Never show this problem again';
+  b.setAttribute('aria-label', `Never show ${it.title} again`);
+  b.textContent = '✕';
+  b.addEventListener('click', () => hideToday(it));
+  return b;
+}
 function paintCachedToday() {
   try {
     const c = JSON.parse(localStorage.getItem(TODAY_CACHE) || 'null');
@@ -408,8 +442,16 @@ let pathOpen = false;
 try { pathOpen = localStorage.getItem('lcanki.path') === 'open'; } catch (e) { /* storage blocked */ }
 // the curriculum as a graph, drawn like the practice ring (newtab/icpc-graph.js):
 // drawn only while it's on screen, so new dots pop in where you can see them
+const FIT_ROWS = 4;
 const icMap = mountGraph($('#icpc-map'), {
-  fitAbove: () => $('#ic-today'),           // today's problems stay on screen under the graph
+  // Today's first FIT_ROWS rows stay on screen under the graph; the rest run
+  // below, so − / + never resize it (with fewer rows it leaves room for them)
+  fitAbove: () => {
+    const rows = $('#ic-today').children;
+    if (!rows.length) return null;
+    const k = Math.min(FIT_ROWS, rows.length), last = rows[k - 1].getBoundingClientRect();
+    return last.height ? last.bottom + (FIT_ROWS - k) * (last.height + 8) : null;
+  },
   onUnit: async (unit) => {
     const r = await send('getUnitPicks', { unit, k: 3 });
     return r?.ok ? r.recs.map(x => ({ ...x, href: x.site === 'leetcode' ? problemHref(x.url, null) : x.url })) : [];
@@ -453,7 +495,7 @@ function renderIcpc(r) {
   mapData = { units: core, current, topics: r.topics, statusOf: (u) => unitStatus(u, byKey, current),
               done: core.filter(u => u.done).length, total: core.length, week: r.weekSolved ?? 0,
               // what's under it changed size: the graph refits (it measures Today itself)
-              below: r.items.map(x => x.title).join('|') };
+              below: todoFirst(r.items).slice(0, FIT_ROWS).map(x => x.title).join('|') };
   $('#ic-streak').textContent = r.streak || 0;
   renderAccuracy(r.accuracy);
   // today: the day's problems, ticked as you solve them
@@ -472,6 +514,7 @@ function renderIcpc(r) {
     a.href = it.site === 'leetcode' ? problemHref(it.url, null) : it.url;
     a.textContent = it.title;
     li.append(mark, a);
+    if (!it.done) li.appendChild(hideButton(it, 'ic-hide'));
     today.appendChild(li);
   }
   if (icpcMode) icMap.update(mapData);      // after Today is filled: the graph fits itself above it
@@ -846,6 +889,7 @@ function todayRow(it) {
   swap.textContent = '↻';
   swap.addEventListener('click', () => loadToday(it.slug));
   top.append(mark, slot, title, swap);
+  if (!it.done) top.appendChild(hideButton(it, 'today-swap today-hide'));
 
   const meta = document.createElement('div');
   meta.className = 'row-meta';

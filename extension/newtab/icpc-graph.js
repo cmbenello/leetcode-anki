@@ -198,6 +198,9 @@ function linkPath(path, L, a, b) {
   path.quadraticCurveTo(L.cx + Math.cos(ma) * mr * L.rx, L.cy + Math.sin(ma) * mr * L.ry, b.x, b.y);
 }
 
+// widest it gets: about the readable column under it (Today, the streak, first try)
+const MAX_W = 1000;
+
 /** Mount the graph. Returns { update({ units, current, topics, statusOf, done, total, week }), refresh() }. */
 export function mountGraph(root, { onUnit, onOpen, fitAbove } = {}) {
   root.innerHTML = `
@@ -219,16 +222,18 @@ export function mountGraph(root, { onUnit, onOpen, fitAbove } = {}) {
 
   function size() {
     // The window height left once what has to stay on screen under the graph
-    // (fitAbove: today's problems) is measured where it really ends, so long
-    // titles that wrap, a short window or browser zoom can't push it below the
-    // fold. Its distance from the graph's bottom doesn't depend on the graph's
-    // height. Wide and flat: as wide as the page allows, never flatter than 0.3.
+    // (fitAbove(): where it ends, in viewport px, e.g. Today's first rows) is
+    // measured where it really ends, so long titles that wrap, a short window
+    // or browser zoom can't push it below the fold. Its distance from the
+    // graph's bottom doesn't depend on the graph's height. Wide and flat: up
+    // to MAX_W (about the columns under it), never flatter than 0.3. Only
+    // called while it's on screen (update() waits otherwise), so the width is
+    // the page's, not a guess.
     const r = stage.getBoundingClientRect();
-    const el = fitAbove?.();
-    const er = el?.getBoundingClientRect();
-    const below = er && er.height ? Math.max(0, er.bottom - r.bottom) + 16 : 220;
+    const end = fitAbove?.();
+    const below = end ? Math.max(0, end - r.bottom) + 16 : 220;
     H = Math.round(Math.max(240, Math.min(innerHeight - (r.top + scrollY) - below, innerHeight * 0.6, 900)));
-    W = Math.round(Math.min(stage.clientWidth || 1000, 1600, H / 0.3));
+    W = Math.round(Math.min(stage.clientWidth, MAX_W, H / 0.3));
     dpr = Math.min(2, devicePixelRatio || 1);
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
     canvas.style.width = `${W}px`; canvas.style.height = `${H}px`;
@@ -492,15 +497,20 @@ export function mountGraph(root, { onUnit, onOpen, fitAbove } = {}) {
   }
 
   let rt = 0;
-  addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (data && root.offsetParent) render(false); }, 150); });
+  addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (data && stage.clientWidth) render(false); }, 150); });
+  // drawn while hidden (the Path view not shown yet), it would have no width
+  // to measure: it waits, and draws the moment it's shown
+  let waiting = false;
+  new ResizeObserver(() => { if (waiting && data && stage.clientWidth) { waiting = false; render(true); } }).observe(stage);
 
   return {
     update(d) {
       const sig = (x) => JSON.stringify([x.units.map(u => [u.key, u.n, u.done, u.open, (u.solved || []).length]), x.current, x.below]);
       const changed = !data || sig(d) !== sig(data);
       data = d;
+      if (!stage.clientWidth) { waiting ||= changed || !L; return; }
       if (changed || !L) render(true);
     },
-    refresh() { if (data) render(false); },
+    refresh() { if (!data) return; if (stage.clientWidth) render(false); else waiting = true; },
   };
 }

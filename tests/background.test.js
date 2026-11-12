@@ -477,6 +477,35 @@ test('Today goes past 8: + keeps adding to the set, and a new day makes that man
   assert.equal((await send({ kind: 'getToday' })).n, 30, 'capped at DAILY_MAX');
 });
 
+test('✕ on Today hides a problem for good: swapped for another, never picked again, and undo puts it back', async () => {
+  freshStore();
+  const first = await send({ kind: 'getToday' });
+  const gone = first.items[1];
+  const r = await send({ kind: 'hideProblem', slug: gone.slug, title: gone.title });
+  assert.ok(r.ok);
+  assert.equal(r.items.length, first.items.length, 'the set keeps its size');
+  assert.ok(!r.items.some(x => x.slug === gone.slug), 'it left the set');
+  const by = r.items[1];
+  assert.notEqual(by.slug, gone.slug);
+  assert.deepEqual((await send({ kind: 'getHidden' })).hidden.map(h => [h.slug, h.title]), [[gone.slug, gone.title]]);
+  // a new set, and more of them: still never picked
+  store.dailySet = null;
+  store.settings = { ...(store.settings || {}), dailyCount: 20 };
+  const fresh = await send({ kind: 'getToday' });
+  assert.ok(!fresh.items.some(x => x.slug === gone.slug), 'not in a new set');
+  // undo, straight after hiding: back in its place
+  store.settings.dailyCount = first.items.length;
+  store.dailySet = null;
+  const again = await send({ kind: 'getToday' });
+  const x = again.items[0];
+  const hid = await send({ kind: 'hideProblem', slug: x.slug, title: x.title });
+  const repl = hid.items[0].slug;
+  const undone = await send({ kind: 'hideProblem', slug: x.slug, hide: false });
+  assert.equal(undone.items[0].slug, x.slug, 'back where it was');
+  assert.ok(!undone.items.some(y => y.slug === repl), 'its replacement went');
+  assert.deepEqual((await send({ kind: 'getHidden' })).hidden.map(h => h.slug), [gone.slug], 'only the first stays hidden');
+});
+
 test('Today ticks any Accepted since the set was made: after a peek, and one you never rated', async () => {
   freshStore();
   const first = await send({ kind: 'getToday' });

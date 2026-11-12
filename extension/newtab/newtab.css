@@ -411,6 +411,14 @@ button.ghost.danger:hover { color: var(--danger); border-color: var(--danger); }
 .today-swap { all: unset; cursor: pointer; color: var(--ink-faint); opacity: 0; font-size: 12px; padding: 0 2px; }
 .today-row:hover .today-swap { opacity: 1; }
 .today-swap:hover { color: var(--heading); }
+.today-hide { font-size: 10px; }
+.ic-hide { all: unset; cursor: pointer; margin-left: auto; padding: 0 2px; font-size: 10px; color: var(--ink-faint); opacity: 0; }
+.ic-today li:hover .ic-hide, .ic-hide:focus-visible { opacity: 1; }
+.ic-hide:hover { color: var(--heading); }
+.today-undo { margin: 8px 0 0; font-size: 12px; color: var(--ink-faint); }
+.ic-today + .today-undo { margin: -12px 0 22px; }   /* the list's own 22px moves under the note */
+.today-undo button { all: unset; cursor: pointer; color: var(--ink-dim); text-decoration: underline; text-underline-offset: 2px; }
+.today-undo button:hover { color: var(--heading); }
 .today-row .row-meta { padding-left: 86px; }
 .today-site { color: var(--ink-dim); }
 .today-why { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

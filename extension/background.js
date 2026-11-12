@@ -130,6 +130,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           sendResponse(await tagMistake(msg));
           break;
         }
+        case 'hideProblem': {
+          sendResponse(await hideProblem(msg));
+          break;
+        }
+        case 'getHidden': {
+          const h = await getHidden();
+          sendResponse({ ok: true, hidden: Object.entries(h).map(([slug, x]) => ({ slug, ...x })).sort((a, b) => b.t - a.t) });
+          break;
+        }
         case 'getAccuracy': {
           sendResponse({ ok: true, ...accuracy((await learnerState()).attempts), kinds: MISTAKES });
           break;
@@ -1284,6 +1293,11 @@ function ensureCfCatalog({ force = false } = {}) {
 // doesn't reshuffle every time a tab opens; ✓ marks what you've solved since.
 const DAILY_KEY = 'dailySet';           // { day, n, made, items }
 const DAILY_LOG_KEY = 'dailyLog';       // { [day]: { n, done } }
+// problems you never want picked (✕ on Today): { [slug]: { t, title } }. Today,
+// the coach's shortlist, the graph's unit picks, the review sisters and the
+// topic suggestions all skip them.
+const HIDDEN_KEY = 'hiddenProblems';
+async function getHidden() { return (await chrome.storage.local.get(HIDDEN_KEY))[HIDDEN_KEY] || {}; }
 
 /** A problem in curriculum terms, or null. */
 function curriculumItem(slug, cat, cf) {
@@ -1316,11 +1330,11 @@ async function curriculumInputs() {
     const p = curriculumItem(a.slug, ls.cat, ls.cf);
     if (p) solves.push({ ...p, t: a.ts });
   }
-  return { ...ls, solves, since, units: unitsFor({ codeforces: ls.cfOn }) };
+  return { ...ls, solves, since, units: unitsFor({ codeforces: ls.cfOn }), hidden: new Set(Object.keys(await getHidden())) };
 }
 
 function dailyPool(ls, exclude) {
-  const tried = new Set([...ls.attempts.map(a => a.slug), ...Object.keys(ls.cards), ...exclude]);
+  const tried = new Set([...ls.attempts.map(a => a.slug), ...Object.keys(ls.cards), ...(ls.hidden || []), ...exclude]);
   const pool = [];
   for (const r of ls.cf.rows) if (!tried.has(r.slug)) pool.push(curriculumItem(r.slug, ls.cat, ls.cf));
   for (const r of ls.cat.rows) if (!r.paid && !tried.has(r.slug)) pool.push(curriculumItem(r.slug, ls.cat, ls.cf));
@@ -1335,7 +1349,7 @@ async function reviewPick(ls, skip = new Set()) {
   try {
     // the area whose sister clears the most for the least risk: a day's
     // review should be a likely solve, not the 30% Hard of the biggest area
-    const fams = ((await getDueList()).families || []).filter(x => x.sister && !skip.has(x.sister.slug));
+    const fams = ((await getDueList()).families || []).filter(x => x.sister && !skip.has(x.sister.slug) && !ls.hidden?.has(x.sister.slug));
     const value = (x) => Math.min(x.sister.covers ?? x.cards.length, 5) / 5 - 1.5 * Math.abs((x.sister.p ?? 0.5) - 0.65);
     const f = fams.sort((a, b) => value(b) - value(a))[0];
     if (!f) return null;
@@ -1361,6 +1375,42 @@ function acceptedSince(ls, pend, from) {
   const done = new Map();
   for (const [slug, t] of acceptedEvents(ls, pend)) if (t >= from && !(done.get(slug) <= t)) done.set(slug, t);
   return done;
+}
+
+// ✕ on Today: never pick this problem again. One in today's set is swapped for
+// another of the same kind (one with nothing to swap in just leaves the set);
+// hide: false undoes it, and puts it back where it was if that's still the
+// last thing you hid.
+async function hideProblem({ slug, title = null, hide = true }) {
+  if (!slug) return { ok: false, error: 'no problem' };
+  const hidden = await getHidden();
+  const saved = (await chrome.storage.local.get(DAILY_KEY))[DAILY_KEY];
+  if (hide) {
+    hidden[slug] = { t: Date.now(), title: title || hidden[slug]?.title || slug };
+    await chrome.storage.local.set({ [HIDDEN_KEY]: hidden });
+    const idx = saved?.day === todayKey() ? saved.items.findIndex(x => x.slug === slug) : -1;
+    if (idx < 0) return { ok: true, ...(await getToday()) };
+    const old = saved.items[idx];
+    await getToday({ swap: slug });
+    const after = (await chrome.storage.local.get(DAILY_KEY))[DAILY_KEY];
+    const still = after.items.some(x => x.slug === slug);
+    const by = still ? null : after.items[idx]?.slug ?? null;
+    if (still) after.items = after.items.filter(x => x.slug !== slug);
+    after.undo = { slug, item: old, idx, by };
+    await chrome.storage.local.set({ [DAILY_KEY]: after });
+    return { ok: true, ...(await getToday()) };
+  }
+  delete hidden[slug];
+  await chrome.storage.local.set({ [HIDDEN_KEY]: hidden });
+  const u = saved?.undo;
+  if (u?.slug === slug && saved.day === todayKey() && !saved.items.some(x => x.slug === slug)) {
+    if (u.by) { const i = saved.items.findIndex(x => x.slug === u.by); if (i >= 0) saved.items[i] = u.item; }
+    else saved.items.splice(Math.min(u.idx, saved.items.length), 0, u.item);
+    saved.swapped = (saved.swapped || []).filter(s => s !== slug);
+    delete saved.undo;
+    await chrome.storage.local.set({ [DAILY_KEY]: saved });
+  }
+  return { ok: true, ...(await getToday()) };
 }
 
 async function getToday({ swap = null } = {}) {
@@ -1555,7 +1605,7 @@ const curOpts = (ls, plan) => ({ ...planOpts(plan, ls.units), units: ls.units })
 // items one for one, and the rule picks fill whatever it didn't cover
 function withCoachPicks(items, plan, ls, n, now, keep = []) {
   if (!plan?.picks?.length || n <= 0) return items.slice(0, Math.max(0, n));
-  const tried = new Set([...ls.attempts.map(a => a.slug), ...keep.map(x => x.slug)]);
+  const tried = new Set([...ls.attempts.map(a => a.slug), ...keep.map(x => x.slug), ...(ls.hidden || [])]);
   const picked = [];
   for (const pk of plan.picks) {
     if (picked.length >= n || tried.has(pk.id) || picked.some(x => x.slug === pk.id)) continue;
@@ -2068,7 +2118,8 @@ async function getRecommendations(id, k = 5, topic = null, sub = null) {
   const { st, attempts, known, cat } = await learnerState();
   const nc = await neetcodeIndex();
   const goal = id ? await goalById(id) : null;
-  const catalog = cat.rows.length ? cat.rows : Object.values(known);
+  const hidden = await getHidden();
+  const catalog = (cat.rows.length ? cat.rows : Object.values(known)).filter(r => !hidden[r.slug]);
   const goalMatch = goal && goal.type !== 'all' ? (it) => goalMatches(goal, it.slug, it.tags || []) : null;
   let modelGoal = goalMatch ? { tags: goal.type === 'tags' ? goal.tags : [], matches: goalMatch } : null;
   // A topic (clicked on the graph) means problems on that arc only: within
@@ -2088,6 +2139,7 @@ async function getRecommendations(id, k = 5, topic = null, sub = null) {
       recs = recommend({ st, catalog, known, rng: mulberry32(seed), goal: { tags: wantTags, matches: inTopic }, k: kk }).filter(r => r.onGoal);
     }
   }
+  recs = recs.filter(r => !hidden[r.item.slug]);
   return {
     ok: true,
     recs: recs.map(r => ({
@@ -2852,7 +2904,7 @@ async function sisterFamilies(due, cards) {
   const { infoOf } = await familyInfo();
   const fams = dueFamilies(due, infoOf);
   const { st, cat } = await learnerState();
-  const tried = new Set([...Object.keys(cards), ...Object.keys(await getPending())]);
+  const tried = new Set([...Object.keys(cards), ...Object.keys(await getPending()), ...Object.keys(await getHidden())]);
   const pools = new Map();                     // family -> unseen free catalog rows
   for (const r of cat.rows) {
     if (r.paid || tried.has(r.slug)) continue;

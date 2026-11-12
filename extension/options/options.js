@@ -259,6 +259,31 @@ async function refreshCf() {
     await setSettings({ icpcSince: new Date(`${v}T00:00`).getTime() });   // local midnight
     setStatus($('#status'), 'saved.', 'ok');
   });
+  // problems hidden with ✕ on Today, newest first
+  const paintHidden = async () => {
+    const r = await send('getHidden');
+    const ul = $('#hidden-list');
+    ul.textContent = '';
+    if (!r?.ok || !r.hidden.length) {
+      const li = document.createElement('li');
+      li.className = 'hint';
+      li.textContent = 'None.';
+      ul.appendChild(li);
+      return;
+    }
+    for (const h of r.hidden) {
+      const li = document.createElement('li');
+      const name = document.createElement('span');
+      name.textContent = h.title || h.slug;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = 'Show again';
+      b.addEventListener('click', async () => { await send('hideProblem', { slug: h.slug, hide: false }); paintHidden(); });
+      li.append(name, b);
+      ul.appendChild(li);
+    }
+  };
+  paintHidden();
   $('#cf-sync').addEventListener('click', async () => {
     const handle = $('#cf-handle').value.trim();
     await setSettings({ cfHandle: handle });

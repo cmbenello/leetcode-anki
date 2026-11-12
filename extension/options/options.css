@@ -178,3 +178,8 @@ input[type="date"] {
 /* a group of fields that switches off together (Codeforces) */
 fieldset.plain { border: 0; margin: 0; padding: 0; min-width: 0; }
 fieldset.plain:disabled { opacity: 0.45; }
+
+.hidden-list { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 6px; }
+.hidden-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }
+.hidden-list li.hint { display: block; }
+.hidden-list button { padding: 3px 10px; }

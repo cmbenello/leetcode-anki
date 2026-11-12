@@ -87,7 +87,7 @@ The point is to (a) stop re-solving the same easy problems and (b) actually have
 
 ### Phase 8 — Daily path + coach (Nov 2026)
 Built for an ICPC push, then turned LeetCode-only on Nov 11, 2026, when the goal became interviews: very strong at LeetCode, fast and right first time.
-- [x] Today: a daily set (− / +, 2–30, default 4) of learn / stretch / review problems, fixed per day, finished ones last, no difficulty shown; a day streak (days with a solve) with a 16-week calendar shaded by solves, hover for the day's problems
+- [x] Today: a daily set (− / +, 2–30, default 4) of learn / stretch / review problems, fixed per day, finished ones last, no difficulty shown, ✕ hides a problem for good (Undo, Options list); a day streak (days with a solve) with a 16-week calendar shaded by solves, hover for the day's problems
 - [x] The path (`lib/curriculum.js`): units of technique that open as the ones they build on are done; 35 units on LeetCode alone (`LC_UNITS`), the full 53-unit ICPC curriculum with Codeforces on
 - [x] Path view on the new tab: the units as a growing graph in the practice ring's style, one dot per solve, sized so Today shows without scrolling
 - [x] LeetCode difficulty spread over the rating scale (Easy 800–1200, Medium 1200–1900, Hard 1800–2600), so Hards reach the top units
